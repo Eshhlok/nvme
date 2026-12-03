@@ -18,11 +18,11 @@ st.markdown(
     <style>
     #MainMenu {visibility: hidden;}
     footer {visibility: hidden;}
-    header[data-testid="stHeader"] {background: rgba(11, 15, 25, 0.85); backdrop-filter: blur(8px);}
-    .block-container {padding-top: 1.4rem; padding-bottom: 2rem; max-width: 1440px;} section[data-testid="stSidebar"] .block-container {padding-top: 0.85rem; padding-bottom: 0.85rem;} section[data-testid="stSidebar"] hr {margin: 0.5rem 0;}
+    header[data-testid="stHeader"] {background: transparent;}
+    div[data-testid="stMainBlockContainer"], .block-container {padding-top: 3.6rem; padding-bottom: 1.5rem; max-width: 1440px;} section[data-testid="stSidebar"] div[data-testid="stSidebarUserContent"], section[data-testid="stSidebar"] .block-container {padding-top: 0.75rem !important; padding-bottom: 0.75rem !important;} section[data-testid="stSidebar"] .block-container {padding-top: 0.85rem; padding-bottom: 0.85rem;} section[data-testid="stSidebar"] hr {margin: 0.5rem 0;}
     .hero-card {
         background: linear-gradient(135deg, #0F172A 0%, #111827 60%, #0C243C 100%);
-        border: 1px solid #1E293B; border-radius: 14px; padding: 1.25rem 1.6rem;
+        border: 1px solid #1E293B; border-radius: 14px; padding: 1.0rem 1.4rem;
         margin-bottom: 1.1rem; display: flex; justify-content: space-between; align-items: center;
         box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.45);
     }
