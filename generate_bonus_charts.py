@@ -1,18 +1,19 @@
 ﻿import os
+import joblib
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import joblib
+from sklearn.metrics import accuracy_score, f1_score, hamming_loss
 
 os.makedirs("output", exist_ok=True)
 
-QUEUES_FILE = "output/multilabel_fault_queues.csv"
-GT_FILE = "output/multilabel_fault_ground_truth.csv"
-PRED_FILE = "output/multilabel_test_predictions.csv"
-MODELS_FILE = "output/multilabel_models.joblib"
-INTENSITY_FILE = "output/multilabel_intensity_breakdown.csv"
+
+class PerStageThresholdRule:
+    """Stub required for unpickling stage_threshold_rule from multilabel_models.joblib."""
+    pass
+
 
 FAULT_CLASSES = [
     "cpu_contention",
@@ -21,16 +22,14 @@ FAULT_CLASSES = [
     "noisy_neighbour",
     "ssd_saturation",
 ]
-
-FAULT_LABELS = {
+SHORT_NAMES = {
     "cpu_contention": "CPU Contention",
     "pcie_contention": "PCIe Contention",
     "network_congestion": "Network Congestion",
     "noisy_neighbour": "Noisy Neighbour",
     "ssd_saturation": "SSD Saturation",
 }
-
-FAULT_COLORS = {
+COLORS = {
     "cpu_contention": "#1f77b4",
     "pcie_contention": "#ff7f0e",
     "network_congestion": "#2ca02c",
@@ -39,205 +38,178 @@ FAULT_COLORS = {
 }
 
 
-def plot_concurrent_timeline(queues_df, gt_df, pred_df):
-    test_runs = sorted(pred_df["run_id"].unique())
-    best_run = max(
-        test_runs,
-        key=lambda r: (pred_df[pred_df["run_id"] == r]["active_fault_count"] >= 2).sum(),
-    )
-
-    q_run = queues_df[queues_df["run_id"] == best_run].sort_values("time")
-    gt_run = gt_df[gt_df["run_id"] == best_run].sort_values("start_time")
-    p_run = pred_df[pred_df["run_id"] == best_run].sort_values("window_start")
+def plot_concurrent_timeline(queues_df, gt_df, pred_df, run_id=60):
+    q_run = queues_df[queues_df["run_id"] == run_id].sort_values("time")
+    gt_run = gt_df[gt_df["run_id"] == run_id]
+    p_run = pred_df[pred_df["run_id"] == run_id].sort_values("window_start")
 
     fig, axes = plt.subplots(
-        3, 1, figsize=(13, 8.2), sharex=True,
-        gridspec_kw={"height_ratios": [1.1, 1.1, 1.35]}
+        3, 1, figsize=(13, 7.6), sharex=True, gridspec_kw={"height_ratios": [1.1, 1.1, 1.35]}
     )
+    plt.rcParams.update({"font.size": 9.5, "figure.dpi": 150})
 
-    axes[0].plot(q_run["time"], q_run["host_cpu_q"], label="Host CPU Queue", color="#1f77b4", linewidth=0.9)
-    axes[0].plot(q_run["time"], q_run["host_pcie_q"], label="Host PCIe Queue", color="#ff7f0e", linewidth=0.9, alpha=0.85)
-    axes[0].plot(q_run["time"], q_run["host_nic_q"], label="Host NIC Queue", color="#7f7f7f", linewidth=0.8, alpha=0.7)
+    # Panel 1: Host / Upstream Queues
+    axes[0].plot(q_run["time"], q_run["host_cpu_q"], label="Host CPU Q", color="#1f77b4", linewidth=1.1)
+    axes[0].plot(q_run["time"], q_run["host_pcie_q"], label="Host PCIe Q", color="#ff7f0e", linewidth=1.1)
+    axes[0].plot(q_run["time"], q_run["host_nic_q"], label="Host NIC Q", color="#7f7f7f", linewidth=0.9, alpha=0.8)
     axes[0].set_ylabel("Queue Depth")
     axes[0].set_title(
-        f"Real-Time Concurrent Fault Detection Timeline (Untouched Test Run #{best_run})",
+        f"Real-Time Concurrent Fault Detection Walkthrough (Test Run #{run_id}, XGB Chain t=0.50)",
         fontweight="bold",
-        fontsize=12,
     )
     axes[0].legend(loc="upper right", ncol=3, fontsize=8.5)
-    axes[0].grid(True, linestyle="--", alpha=0.35)
+    axes[0].grid(axis="y", linestyle="--", alpha=0.35)
 
-    axes[1].plot(q_run["time"], q_run["network_q"], label="Network Queue", color="#2ca02c", linewidth=0.9)
-    axes[1].plot(q_run["time"], q_run["target_nic_q"], label="Target NIC Queue", color="#d62728", linewidth=0.85, alpha=0.85)
-    axes[1].plot(q_run["time"], q_run["target_pcie_q"], label="Target PCIe Queue", color="#8c564b", linewidth=0.85, alpha=0.8)
-    axes[1].plot(q_run["time"], q_run["ssd_q"], label="SSD Queue", color="#9467bd", linewidth=0.9)
+    # Panel 2: Fabric & Target Queues
+    axes[1].plot(q_run["time"], q_run["network_q"], label="Network Q", color="#2ca02c", linewidth=1.1)
+    axes[1].plot(q_run["time"], q_run["target_nic_q"], label="Target NIC Q", color="#d62728", linewidth=1.1)
+    axes[1].plot(q_run["time"], q_run["target_pcie_q"], label="Target PCIe Q", color="#e377c2", linewidth=1.0)
+    axes[1].plot(q_run["time"], q_run["ssd_q"], label="SSD Q", color="#9467bd", linewidth=1.1)
     axes[1].set_ylabel("Queue Depth")
     axes[1].legend(loc="upper right", ncol=4, fontsize=8.5)
-    axes[1].grid(True, linestyle="--", alpha=0.35)
+    axes[1].grid(axis="y", linestyle="--", alpha=0.35)
 
-    y_positions = np.arange(len(FAULT_CLASSES))
+    # Panel 3: Ground Truth Intervals vs. AI Predictions (100 ms windows)
+    ax3 = axes[2]
+    midpoints = 0.5 * (p_run["window_start"].values + p_run["window_end"].values)
+
     for idx, fname in enumerate(FAULT_CLASSES):
-        color = FAULT_COLORS[fname]
-        ep_sub = gt_run[gt_run["fault"] == fname]
-        for _, ep in ep_sub.iterrows():
-            axes[2].barh(
-                y=idx,
-                width=ep["end_time"] - ep["start_time"],
-                left=ep["start_time"],
-                height=0.52,
-                color=color,
-                alpha=0.28,
-                edgecolor=color,
-                linewidth=1.0,
+        sub_gt = gt_run[gt_run["fault"] == fname]
+        for _, ep in sub_gt.iterrows():
+            ax3.axvspan(
+                ep["start_time"],
+                ep["end_time"],
+                ymin=(4 - idx + 0.12) / 5.0,
+                ymax=(4 - idx + 0.88) / 5.0,
+                color=COLORS[fname],
+                alpha=0.25,
             )
+        pred_col = f"xgb_classifier_chain_pred_default_{fname}"
+        active_mid = midpoints[p_run[pred_col].values == 1]
+        ax3.scatter(
+            active_mid,
+            np.full(len(active_mid), idx),
+            color=COLORS[fname],
+            marker="s",
+            s=28,
+            label=f"{SHORT_NAMES[fname]} (AI Det.)",
+        )
 
-        pred_col = f"xgb_classifier_chain_pred_tuned_{fname}"
-        det_win = p_run[p_run[pred_col] == 1]
-        if not det_win.empty:
-            midpoints = 0.5 * (det_win["window_start"].values + det_win["window_end"].values)
-            axes[2].scatter(
-                midpoints,
-                np.full(len(midpoints), idx),
-                color=color,
-                s=26,
-                zorder=4,
-                marker="s",
-            )
-
-    axes[2].barh([], [], color="gray", alpha=0.28, edgecolor="gray", label="Ground-Truth Fault Episode")
-    axes[2].scatter([], [], color="black", s=26, marker="s", label="AI Detection (100 ms Window)")
-    axes[2].set_yticks(y_positions)
-    axes[2].set_yticklabels([FAULT_LABELS[f] for f in FAULT_CLASSES])
-    axes[2].invert_yaxis()
-    axes[2].set_xlabel("Simulation Time (ms)")
-    axes[2].set_xlim(0, 8000)
-    axes[2].legend(loc="lower right", ncol=2, fontsize=8.5)
-    axes[2].grid(True, linestyle="--", alpha=0.35)
+    ax3.set_yticks(range(len(FAULT_CLASSES)))
+    ax3.set_yticklabels([SHORT_NAMES[f] for f in FAULT_CLASSES])
+    ax3.invert_yaxis()
+    ax3.set_xlabel("Simulation Time (ms)", fontweight="bold")
+    ax3.set_ylabel("Active Faults")
+    ax3.set_xlim(0, 8000)
+    ax3.grid(axis="x", linestyle="--", alpha=0.35)
+    ax3.text(
+        0.01,
+        0.04,
+        "Shaded bands = Ground-truth fault episodes  |  Squares = AI detections (100 ms windows, t=0.50)",
+        transform=ax3.transAxes,
+        fontsize=8.5,
+        bbox=dict(boxstyle="round,pad=0.25", facecolor="white", alpha=0.85, edgecolor="#cccccc"),
+    )
 
     plt.tight_layout()
     plt.savefig("output/bonus_concurrent_timeline.png", dpi=150)
     plt.close()
-    print(f"Saved output/bonus_concurrent_timeline.png (plotted Test Run #{best_run})", flush=True)
 
 
-def plot_feature_importance(artifacts):
+def plot_feature_importance(bundle_path="output/multilabel_models.joblib", top_k=12):
+    artifacts = joblib.load(bundle_path)
     cc_bundle = artifacts["xgb_classifier_chain"]
-    clf = cc_bundle["model"]
+    cc_model = cc_bundle["model"]
     feature_cols = cc_bundle["feature_columns"]
-    n_features = len(feature_cols)
+    n_feats = len(feature_cols)
 
-    importances = np.mean(
-        [est.feature_importances_[:n_features] for est in clf.estimators_],
-        axis=0,
-    )
+    importances = np.zeros(n_feats)
+    for est in cc_model.estimators_:
+        importances += est.feature_importances_[:n_feats]
+    importances /= len(cc_model.estimators_)
 
-    imp_df = pd.DataFrame({
-        "feature": feature_cols,
-        "importance": importances,
-    }).sort_values("importance", ascending=False)
+    top_idx = np.argsort(importances)[-top_k:]
+    top_names = [feature_cols[i] for i in top_idx]
+    top_vals = importances[top_idx]
 
-    imp_df.to_csv("output/multilabel_feature_importance.csv", index=False)
-    top_df = imp_df.head(12).iloc[::-1]
+    fig, ax = plt.subplots(figsize=(9.2, 5.2))
+    bars = ax.barh(range(top_k), top_vals, color="#2b5c8f", height=0.68)
+    ax.set_yticks(range(top_k))
+    ax.set_yticklabels(top_names, fontsize=9)
+    ax.set_xlabel("Mean Gain Importance Across Classifier Chain Estimators", fontweight="bold")
+    ax.set_title(f"Top {top_k} Telemetry Features Driving Concurrent Fault Localization", fontweight="bold")
+    ax.grid(axis="x", linestyle="--", alpha=0.4)
+    ax.set_xlim(0, max(top_vals) * 1.16)
 
-    stage_palette = {
-        "host_cpu_q": "#1f77b4",
-        "host_pcie_q": "#ff7f0e",
-        "host_nic_q": "#7f7f7f",
-        "network_q": "#2ca02c",
-        "target_nic_q": "#d62728",
-        "target_pcie_q": "#8c564b",
-        "ssd_q": "#9467bd",
-    }
-    colors = []
-    for feat in top_df["feature"]:
-        matched = "#386cb0"
-        for prefix, col in stage_palette.items():
-            if feat.startswith(prefix):
-                matched = col
-                break
-        colors.append(matched)
-
-    fig, ax = plt.subplots(figsize=(10, 5.2))
-    bars = ax.barh(top_df["feature"], top_df["importance"], color=colors, height=0.65)
     for bar in bars:
         w = bar.get_width()
-        ax.text(w + 0.002, bar.get_y() + bar.get_height() / 2, f"{w:.3f}", va="center", fontsize=8.5)
-
-    ax.set_xlim(0, top_df["importance"].max() * 1.16)
-    ax.set_xlabel("Mean Gain Importance Across All 5 Chain Classifiers")
-    ax.set_title("Top 12 Telemetry Features Driving Multi-Label Fault Localization", fontweight="bold")
-    ax.grid(axis="x", linestyle="--", alpha=0.4)
+        ax.text(w + max(top_vals) * 0.015, bar.get_y() + bar.get_height() / 2, f"{w:.3f}", va="center", fontsize=8.5)
 
     plt.tight_layout()
     plt.savefig("output/bonus_feature_importance.png", dpi=150)
     plt.close()
-    print("Saved output/bonus_feature_importance.png", flush=True)
 
 
-def plot_intensity_comparison(intensity_df):
-    full_row = intensity_df[intensity_df["intensity_group"].str.startswith("Full")].iloc[0]
-    var_row = intensity_df[intensity_df["intensity_group"].str.startswith("Variable")].iloc[0]
+def plot_intensity_comparison(pred_df):
+    target_cols = [f"y_{f}" for f in FAULT_CLASSES]
+    pred_cols = [f"xgb_classifier_chain_pred_default_{f}" for f in FAULT_CLASSES]
 
-    metrics = ["Macro-F1", "Micro-F1", "Bit Accuracy\n(1 - Hamming)", "Exact-Match\nAccuracy"]
-    full_vals = [
-        full_row["macro_f1"],
-        full_row["micro_f1"],
-        1.0 - full_row["hamming_loss"],
-        full_row["exact_match"],
+    full_cov = pred_df["is_pure_full_coverage"] == 1
+    full_int = pred_df["is_full_intensity_window"] == 1
+    active = pred_df["active_fault_count"] >= 1
+
+    slices = [
+        (f"Full Strength (1.0x, N={(full_cov & full_int & active).sum()})", full_cov & full_int & active),
+        (f"Variable Strength (0.65-0.99x, N={(full_cov & (~full_int) & active).sum()})", full_cov & (~full_int) & active),
     ]
-    var_vals = [
-        var_row["macro_f1"],
-        var_row["micro_f1"],
-        1.0 - var_row["hamming_loss"],
-        var_row["exact_match"],
-    ]
+
+    metrics = ["Macro-F1", "Bit Accuracy\n(1 - Hamming)", "Exact-Match\nAccuracy"]
+    vals = []
+    for _, mask in slices:
+        yt = pred_df.loc[mask, target_cols].values
+        yp = pred_df.loc[mask, pred_cols].values
+        vals.append([
+            f1_score(yt, yp, average="macro", zero_division=0),
+            1.0 - hamming_loss(yt, yp),
+            accuracy_score(yt, yp),
+        ])
 
     x = np.arange(len(metrics))
-    width = 0.34
-
-    fig, ax = plt.subplots(figsize=(9.5, 4.6))
-    b1 = ax.bar(
-        x - width / 2, full_vals, width,
-        label=f"Full Strength 1.0x (N={int(full_row['windows'])} windows)",
-        color="#2b5c8f",
-    )
-    b2 = ax.bar(
-        x + width / 2, var_vals, width,
-        label=f"Variable Strength 0.65-1.0x (N={int(var_row['windows'])} windows)",
-        color="#d95f02",
-    )
+    w = 0.34
+    fig, ax = plt.subplots(figsize=(8.4, 4.6))
+    b1 = ax.bar(x - w / 2, vals[0], w, label=slices[0][0], color="#1f77b4")
+    b2 = ax.bar(x + w / 2, vals[1], w, label=slices[1][0], color="#ff7f0e")
 
     for bar in list(b1) + list(b2):
         h = bar.get_height()
         ax.text(bar.get_x() + bar.get_width() / 2, h + 0.015, f"{h:.3f}", ha="center", va="bottom", fontsize=8.5)
 
-    ax.set_ylabel("Score")
-    ax.set_title("Robustness to Fluctuating Fault Intensities (XGBoost Classifier Chain)", fontweight="bold")
     ax.set_xticks(x)
-    ax.set_xticklabels(metrics)
+    ax.set_xticklabels(metrics, fontweight="bold")
+    ax.set_ylabel("Score (Full-Coverage Active Windows)")
     ax.set_ylim(0, 1.12)
+    ax.set_title("Model Robustness: Full (1.0x) vs. Fluctuating (0.65-0.99x) Fault Strength", fontweight="bold")
     ax.grid(axis="y", linestyle="--", alpha=0.4)
     ax.legend(loc="lower right")
 
     plt.tight_layout()
     plt.savefig("output/bonus_intensity_comparison.png", dpi=150)
     plt.close()
-    print("Saved output/bonus_intensity_comparison.png", flush=True)
 
 
 def main():
-    print("Loading saved artifacts and evaluation tables...", flush=True)
-    queues_df = pd.read_csv(QUEUES_FILE)
-    gt_df = pd.read_csv(GT_FILE)
-    pred_df = pd.read_csv(PRED_FILE)
-    artifacts = joblib.load(MODELS_FILE)
-    intensity_df = pd.read_csv(INTENSITY_FILE)
+    queues_df = pd.read_csv("output/multilabel_fault_queues.csv")
+    gt_df = pd.read_csv("output/multilabel_fault_ground_truth.csv")
+    pred_df = pd.read_csv("output/multilabel_test_predictions.csv")
 
-    plot_concurrent_timeline(queues_df, gt_df, pred_df)
-    plot_feature_importance(artifacts)
-    plot_intensity_comparison(intensity_df)
+    plot_concurrent_timeline(queues_df, gt_df, pred_df, run_id=60)
+    plot_feature_importance("output/multilabel_models.joblib", top_k=12)
+    plot_intensity_comparison(pred_df)
 
-    print("\nAll 3 bonus figures generated successfully!", flush=True)
+    print("Synced bonus charts saved to output/:")
+    print("  - output/bonus_concurrent_timeline.png")
+    print("  - output/bonus_feature_importance.png")
+    print("  - output/bonus_intensity_comparison.png")
 
 
 if __name__ == "__main__":
