@@ -1,0 +1,4 @@
+Feature Set,Number of Features,Accuracy,Macro F1
+All features,32,0.9133333333333333,0.9229680800078821
+Queue features only,28,0.93,0.9373930752718961
+Latency features only,4,0.5866666666666667,0.5598734282767494

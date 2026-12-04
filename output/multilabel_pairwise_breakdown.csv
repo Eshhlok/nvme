@@ -1,0 +1,11 @@
+pair,combo_label,windows,exact_match,micro_f1,hamming_loss,fault_A,recall_A,fault_B,recall_B
+CPU + Network,cpu_contention+network_congestion,24,0.5833,0.8736,0.0917,CPU,0.9583,Network,0.625
+PCIe + SSD,pcie_contention+ssd_saturation,20,0.6,0.8947,0.08,PCIe,0.95,SSD,0.75
+PCIe + Network,pcie_contention+network_congestion,27,0.7037,0.92,0.0593,PCIe,0.963,Network,0.7407
+Network + SSD,network_congestion+ssd_saturation,17,0.7647,0.9394,0.0471,Network,1.0,SSD,0.8235
+CPU + SSD,cpu_contention+ssd_saturation,21,0.8095,0.9398,0.0476,CPU,1.0,SSD,0.8571
+CPU + Noisy Neigh.,cpu_contention+noisy_neighbour,24,0.875,0.9697,0.025,CPU,1.0,Noisy Neigh.,1.0
+Noisy Neigh. + SSD,noisy_neighbour+ssd_saturation,17,0.8824,0.9697,0.0235,Noisy Neigh.,1.0,SSD,0.8824
+Network + Noisy Neigh.,network_congestion+noisy_neighbour,17,0.8824,0.9706,0.0235,Network,0.9412,Noisy Neigh.,1.0
+CPU + PCIe,cpu_contention+pcie_contention,26,0.9615,0.9905,0.0077,CPU,1.0,PCIe,1.0
+PCIe + Noisy Neigh.,pcie_contention+noisy_neighbour,24,1.0,1.0,0.0,PCIe,1.0,Noisy Neigh.,1.0

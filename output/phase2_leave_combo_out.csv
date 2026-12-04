@@ -1,0 +1,9 @@
+held_out_combination,model,test_windows,zero_shot_exact_match,zero_shot_micro_f1,zero_shot_hamming,component_recalls
+CPU+Network,XGB Binary Relevance (Zero-Shot),81,0.4568,0.8273,0.1185,"CPU=0.93, Network=0.49"
+CPU+Network,XGB Classifier Chain (Zero-Shot),81,0.4444,0.8273,0.1185,"CPU=0.93, Network=0.49"
+PCIe+SSD,XGB Binary Relevance (Zero-Shot),73,0.6849,0.9077,0.0685,"PCIe=0.89, SSD=0.79"
+PCIe+SSD,XGB Classifier Chain (Zero-Shot),73,0.6712,0.9037,0.0712,"PCIe=0.88, SSD=0.79"
+Network+SSD,XGB Binary Relevance (Zero-Shot),69,0.5362,0.8548,0.1014,"Network=0.74, SSD=0.75"
+Network+SSD,XGB Classifier Chain (Zero-Shot),69,0.5362,0.8548,0.1014,"Network=0.74, SSD=0.75"
+CPU+PCIe+NoisyNeigh,XGB Binary Relevance (Zero-Shot),32,0.875,0.9789,0.025,"CPU=1.00, PCIe=0.91, NoisyNeigh=1.00"
+CPU+PCIe+NoisyNeigh,XGB Classifier Chain (Zero-Shot),32,0.8438,0.9738,0.0312,"CPU=1.00, PCIe=0.91, NoisyNeigh=1.00"

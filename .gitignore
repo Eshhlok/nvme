@@ -1,14 +1,26 @@
+# Virtual environments & Python cache
 venv/
 .venv/
 __pycache__/
 *.py[cod]
+*.egg-info/
+
+# IDE & OS metadata
 .vscode/
 .idea/
-
-# Generated datasets/results
-output/*.csv
-output/*.joblib
-
-# OS
 .DS_Store
 Thumbs.db
+
+# Large raw 1 ms telemetry logs (regenerated via generate_multilabel_dataset.py)
+output/multilabel_fault_queues.csv
+output/multilabel_fault_latency.csv
+output/multilabel_dataset.csv
+output/fault_*.csv
+output/random_faults_*.csv
+output/granger_*.csv
+output/gnn_*.pt
+output/gnn_*.csv
+
+# Temporary archives & text bundles
+*.zip
+core_code.txt

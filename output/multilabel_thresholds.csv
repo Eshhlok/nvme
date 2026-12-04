@@ -1,0 +1,5 @@
+model,cpu_contention,pcie_contention,network_congestion,noisy_neighbour,ssd_saturation
+latency_xgb,0.46,0.3,0.2,0.2,0.22
+rf_multilabel,0.34,0.48,0.56,0.44,0.36
+xgb_binary_relevance,0.2,0.2,0.6,0.2,0.4
+xgb_classifier_chain,0.2,0.2,0.52,0.38,0.44

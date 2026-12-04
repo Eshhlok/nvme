@@ -1,0 +1,33 @@
+intensity,regime,scenario,windows,active_fault_recall,exact_match
+0.25,Isolated,CPU,24,0.4583,0.4167
+0.25,Isolated,PCIe,24,0.5,0.5
+0.25,Isolated,Network,24,0.4583,0.4583
+0.25,Isolated,NoisyNeigh,24,0.0,0.0
+0.25,Isolated,SSD,24,0.375,0.375
+0.25,Concurrent Pair,CPU+Network,24,0.4375,0.2083
+0.25,Concurrent Pair,PCIe+SSD,24,0.4375,0.2917
+0.25,Concurrent Pair,Network+SSD,24,0.5417,0.4167
+0.5,Isolated,CPU,24,0.875,0.875
+0.5,Isolated,PCIe,24,0.5833,0.4167
+0.5,Isolated,Network,24,0.7083,0.7083
+0.5,Isolated,NoisyNeigh,24,0.1667,0.125
+0.5,Isolated,SSD,24,0.6667,0.6667
+0.5,Concurrent Pair,CPU+Network,24,0.7083,0.4167
+0.5,Concurrent Pair,PCIe+SSD,24,0.8333,0.6667
+0.5,Concurrent Pair,Network+SSD,24,0.6042,0.4167
+0.75,Isolated,CPU,24,0.875,0.7083
+0.75,Isolated,PCIe,24,0.9583,0.9167
+0.75,Isolated,Network,24,0.875,0.875
+0.75,Isolated,NoisyNeigh,24,0.875,0.875
+0.75,Isolated,SSD,24,0.875,0.875
+0.75,Concurrent Pair,CPU+Network,24,0.6458,0.25
+0.75,Concurrent Pair,PCIe+SSD,24,0.8958,0.7083
+0.75,Concurrent Pair,Network+SSD,24,0.8125,0.6667
+1.0,Isolated,CPU,24,1.0,0.9583
+1.0,Isolated,PCIe,24,0.9583,0.9167
+1.0,Isolated,Network,24,0.875,0.875
+1.0,Isolated,NoisyNeigh,24,1.0,1.0
+1.0,Isolated,SSD,24,0.875,0.8333
+1.0,Concurrent Pair,CPU+Network,24,0.875,0.75
+1.0,Concurrent Pair,PCIe+SSD,24,0.9792,0.9583
+1.0,Concurrent Pair,Network+SSD,24,1.0,1.0

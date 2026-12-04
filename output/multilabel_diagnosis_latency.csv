@@ -1,0 +1,16 @@
+model,episode_slice,episodes,episode_recall,first_valid_win_hit,median_latency_ms,iqr_ms,mean_latency_ms,p95_latency_ms
+Stage-Threshold Rule (train-fit),all_episodes,132,1.0,0.8939,105.0,79.0-135.0,108.76,185.25
+Stage-Threshold Rule (train-fit),isolated_episodes,24,1.0,0.8333,122.0,85.2-143.0,119.96,179.4
+Stage-Threshold Rule (train-fit),concurrent_episodes,108,1.0,0.9074,104.5,78.5-125.5,106.27,182.75
+Latency-Only XGBoost (t=0.50),all_episodes,132,0.7576,0.3409,156.0,112.5-285.8,214.72,535.15
+Latency-Only XGBoost (t=0.50),isolated_episodes,24,0.625,0.3333,148.0,112.5-223.0,171.4,299.6
+Latency-Only XGBoost (t=0.50),concurrent_episodes,108,0.787,0.3426,157.0,113.0-309.0,222.36,537.4
+Random Forest Multi-Output (t=0.50),all_episodes,132,1.0,0.8788,106.0,80.0-136.0,111.79,185.25
+Random Forest Multi-Output (t=0.50),isolated_episodes,24,1.0,0.875,122.0,85.2-139.8,115.79,157.8
+Random Forest Multi-Output (t=0.50),concurrent_episodes,108,1.0,0.8796,105.0,79.8-135.0,110.9,191.25
+XGB Binary Relevance (t=0.50),all_episodes,132,1.0,0.8636,107.5,83.0-136.0,114.06,185.25
+XGB Binary Relevance (t=0.50),isolated_episodes,24,1.0,0.875,122.0,85.2-139.8,115.79,157.8
+XGB Binary Relevance (t=0.50),concurrent_episodes,108,1.0,0.8611,106.0,82.2-136.0,113.68,191.25
+XGB Classifier Chain (t=0.50),all_episodes,132,1.0,0.8409,110.0,84.5-138.0,116.33,195.7
+XGB Classifier Chain (t=0.50),isolated_episodes,24,1.0,0.8333,122.0,85.2-143.0,119.96,179.4
+XGB Classifier Chain (t=0.50),concurrent_episodes,108,1.0,0.8426,106.0,84.5-136.0,115.53,196.9
