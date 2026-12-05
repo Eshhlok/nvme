@@ -1,0 +1,4 @@
+A,B,delta,ci95
+stage_restricted,all63_BR,-0.0138,"[-0.0190, -0.0087]"
+stage_restricted,rule,0.009,"[+0.0034, +0.0150]"
+all63_BR,rule,0.0227,"[+0.0171, +0.0287]"

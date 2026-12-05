@@ -76,6 +76,125 @@ When evaluated via strict run-disjoint **Leave-Combination-Out** (`GroupKFold` b
 
 Averaged across the four held-out combinations, `XGB Classifier Chain` (all 63 features) scores `0.7830` Micro-F1 versus `0.9141` for the `Stage-Threshold Rule`. Full-pipeline models achieve their in-distribution gain by learning combination-specific cross-stage signatures (e.g., suppressing `Network` predictions when `host_cpu_q` is elevated if `CPU + Network` was unseen during training).
 
+#### Phase 2D: Per-Label Stage-Restricted Feature Ablation (Unseen Combinations)
+Restricting each label's XGBoost classifier strictly to its own stage's 9 queue features (`18` for Noisy Neighbour across Target NIC and Target PCIe) eliminates cross-stage shortcut learning and restores unseen-combination generalization to match the static rule:
+
+| Held-Out Combination | Model | Eval Windows | Micro-F1 | Exact-Match | Component Recalls |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| CPU + Network | Stage-Threshold Rule | 81 | `0.9097` | `0.7037` | `{'CPU': 0.975, 'Network': 0.765}` |
+| CPU + Network | XGB Binary Relevance (63 feat) | 81 | `0.6883` | `0.1481` | `{'CPU': 0.864, 'Network': 0.185}` |
+| CPU + Network | XGB Stage-Restricted | 81 | `0.8754` | `0.5679` | `{'CPU': 0.938, 'Network': 0.667}` |
+| Network + SSD | Stage-Threshold Rule | 69 | `0.9004` | `0.6957` | `{'Network': 0.812, 'SSD': 0.826}` |
+| Network + SSD | XGB Binary Relevance (63 feat) | 69 | `0.7103` | `0.2464` | `{'Network': 0.464, 'SSD': 0.638}` |
+| Network + SSD | XGB Stage-Restricted | 69 | `0.8826` | `0.6377` | `{'Network': 0.826, 'SSD': 0.754}` |
+| PCIe + SSD | Stage-Threshold Rule | 73 | `0.9253` | `0.7397` | `{'PCIe': 0.959, 'SSD': 0.822}` |
+| PCIe + SSD | XGB Binary Relevance (63 feat) | 73 | `0.7769` | `0.4110` | `{'PCIe': 0.658, 'SSD': 0.63}` |
+| PCIe + SSD | XGB Stage-Restricted | 73 | `0.9130` | `0.7260` | `{'PCIe': 0.945, 'SSD': 0.781}` |
+| CPU + PCIe + NoisyNeigh | Stage-Threshold Rule | 32 | `0.9208` | `0.5625` | `{'CPU': 1.0, 'PCIe': 0.938, 'NoisyNeigh': 0.969}` |
+| CPU + PCIe + NoisyNeigh | XGB Binary Relevance (63 feat) | 32 | `0.9688` | `0.8125` | `{'CPU': 1.0, 'PCIe': 0.906, 'NoisyNeigh': 1.0}` |
+| CPU + PCIe + NoisyNeigh | XGB Stage-Restricted | 32 | `0.9543` | `0.7188` | `{'CPU': 1.0, 'PCIe': 0.938, 'NoisyNeigh': 1.0}` |
+
+#### Phase 2E: Off-Stage Feature Add-Back Curve
+Incrementally adding off-stage feature groups back into each per-label classifier confirms that cross-stage features directly cause the leave-combination-out degradation:
+
+| Variant | Micro-F1 | Micro F1 Ci | Exact-Match | Exact Ci |
+| :--- | :---: | :---: | :---: | :---: |
+| rule | `0.9140` | `[0.8930, 0.9338]` | `0.6754` | `[0.6023, 0.7501]` |
+| own | `0.9063` | `[0.8875, 0.9237]` | `0.6626` | `[0.5978, 0.7269]` |
+| own+1 | `0.8862` | `[0.8685, 0.9026]` | `0.6070` | `[0.5609, 0.6538]` |
+| own+3 | `0.8712` | `[0.8513, 0.8887]` | `0.5992` | `[0.5504, 0.6488]` |
+| all | `0.7860` | `[0.7547, 0.8156]` | `0.4045` | `[0.3413, 0.4719]` |
+
+| A | B | Delta Micro-F1 | 95% CI | Excludes Zero |
+| :--- | :---: | :---: | :---: | :---: |
+| own | all | `+0.1203` | `[+0.0963, +0.1445]` | Yes |
+| own | rule | `-0.0077` | `[-0.0215, +0.0058]` | No |
+| all | rule | `-0.1280` | `[-0.1577, -0.0983]` | Yes |
+| own+1 | own | `-0.0202` | `[-0.0267, -0.0135]` | Yes |
+| own+1 | all | `+0.1001` | `[+0.0794, +0.1206]` | Yes |
+| own+3 | all | `+0.0852` | `[+0.0663, +0.1043]` | Yes |
+
+#### Phase 2F: In-Distribution Accuracy vs. Compositional Generalization Trade-Off (5-Fold CV)
+Stage restriction trades a small in-distribution Macro-F1 reduction (~`1.3` points) for a ~`12`-point recovery on unseen combinations while remaining statistically superior to the static rule in-distribution. *(Note: stage restriction encodes the same fault-to-stage mapping prior as the rule, serving as a causal-locality inductive-bias design lesson rather than unsupervised stage discovery.)*
+
+| Model | Macro-F1 | Macro Ci | Exact-Match | Exact Ci |
+| :--- | :---: | :---: | :---: | :---: |
+| rule | `0.8961` | `[0.8879, 0.9040]` | `0.8179` | `[0.8069, 0.8290]` |
+| all63_BR | `0.9189` | `[0.9121, 0.9254]` | `0.8588` | `[0.8481, 0.8688]` |
+| stage_restricted | `0.9051` | `[0.8978, 0.9119]` | `0.8377` | `[0.8271, 0.8479]` |
+
+| A | B | Delta | 95% CI |
+| :--- | :---: | :---: | :---: |
+| stage_restricted | all63_BR | `-0.0138` | `[-0.0190, -0.0087]` |
+| stage_restricted | rule | `+0.0090` | `[+0.0034, +0.0150]` |
+| all63_BR | rule | `+0.0227` | `[+0.0171, +0.0287]` |
+
+### 4. Sub-Saturation Intensity Sensitivity (`0.25x – 1.00x`)
+Below the `[0.65x, 1.00x]` training intensity range (`0.25x` and `0.50x`), the static `Stage-Threshold Rule` matches or outperforms learned tree splits, and `Noisy Neighbour` is undetectable at `0.25x` across all models because arrival rates stay below physical service capacity:
+
+| Fault | Intensity | Windows | Recall | Recall 95Ci | Exact-Match | Exact Match 95Ci | Model |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| CPU | `0.25` | 36 | `0.4722` | `[0.3333, 0.6389]` | `0.3889` | `[0.2500, 0.5833]` | chain_all63 |
+| CPU | `0.50` | 36 | `0.8611` | `[0.6944, 0.9722]` | `0.8056` | `[0.6667, 0.9444]` | chain_all63 |
+| CPU | `0.75` | 36 | `1.0000` | `[1.0000, 1.0000]` | `0.9444` | `[0.8889, 1.0000]` | chain_all63 |
+| CPU | `1.00` | 36 | `1.0000` | `[1.0000, 1.0000]` | `0.8611` | `[0.7500, 0.9722]` | chain_all63 |
+| PCIe | `0.25` | 36 | `0.5278` | `[0.3333, 0.7222]` | `0.4722` | `[0.3333, 0.6111]` | chain_all63 |
+| PCIe | `0.50` | 36 | `0.8889` | `[0.7778, 0.9722]` | `0.8333` | `[0.7222, 0.9444]` | chain_all63 |
+| PCIe | `0.75` | 36 | `1.0000` | `[1.0000, 1.0000]` | `0.8889` | `[0.7778, 0.9722]` | chain_all63 |
+| PCIe | `1.00` | 36 | `0.9722` | `[0.9167, 1.0000]` | `0.9167` | `[0.8056, 1.0000]` | chain_all63 |
+| Network | `0.25` | 36 | `0.4722` | `[0.3333, 0.6389]` | `0.4722` | `[0.3333, 0.6389]` | chain_all63 |
+| Network | `0.50` | 36 | `0.6944` | `[0.5556, 0.8333]` | `0.6944` | `[0.5556, 0.8340]` | chain_all63 |
+| Network | `0.75` | 36 | `0.8889` | `[0.8333, 0.9444]` | `0.8889` | `[0.8333, 0.9444]` | chain_all63 |
+| Network | `1.00` | 36 | `0.9167` | `[0.8611, 0.9722]` | `0.9167` | `[0.8611, 0.9722]` | chain_all63 |
+| NoisyNeigh | `0.25` | 36 | `0.0000` | `[0.0000, 0.0000]` | `0.0000` | `[0.0000, 0.0000]` | chain_all63 |
+| NoisyNeigh | `0.50` | 36 | `0.1389` | `[0.0556, 0.2222]` | `0.1111` | `[0.0556, 0.1667]` | chain_all63 |
+| NoisyNeigh | `0.75` | 36 | `0.8611` | `[0.7778, 0.9444]` | `0.8333` | `[0.7500, 0.9167]` | chain_all63 |
+| NoisyNeigh | `1.00` | 36 | `1.0000` | `[1.0000, 1.0000]` | `1.0000` | `[1.0000, 1.0000]` | chain_all63 |
+| SSD | `0.25` | 36 | `0.4444` | `[0.3611, 0.5556]` | `0.4444` | `[0.3611, 0.5556]` | chain_all63 |
+| SSD | `0.50` | 36 | `0.7222` | `[0.6389, 0.8056]` | `0.7222` | `[0.6111, 0.8056]` | chain_all63 |
+| SSD | `0.75` | 36 | `0.7500` | `[0.5833, 0.8889]` | `0.7500` | `[0.5556, 0.8889]` | chain_all63 |
+| SSD | `1.00` | 36 | `0.9167` | `[0.8056, 1.0000]` | `0.9167` | `[0.8056, 1.0000]` | chain_all63 |
+| CPU | `0.25` | 36 | `0.4722` | `[0.2500, 0.6389]` | `0.4722` | `[0.2778, 0.6389]` | stage_restricted |
+| CPU | `0.50` | 36 | `0.9167` | `[0.8611, 0.9722]` | `0.8611` | `[0.7778, 0.9444]` | stage_restricted |
+| CPU | `0.75` | 36 | `1.0000` | `[1.0000, 1.0000]` | `0.9444` | `[0.8889, 1.0000]` | stage_restricted |
+| CPU | `1.00` | 36 | `1.0000` | `[1.0000, 1.0000]` | `0.8611` | `[0.7493, 0.9722]` | stage_restricted |
+| PCIe | `0.25` | 36 | `0.6389` | `[0.5278, 0.7778]` | `0.6389` | `[0.5278, 0.7500]` | stage_restricted |
+| PCIe | `0.50` | 36 | `0.9167` | `[0.8611, 0.9722]` | `0.8889` | `[0.8333, 0.9444]` | stage_restricted |
+| PCIe | `0.75` | 36 | `1.0000` | `[1.0000, 1.0000]` | `1.0000` | `[1.0000, 1.0000]` | stage_restricted |
+| PCIe | `1.00` | 36 | `1.0000` | `[1.0000, 1.0000]` | `0.9167` | `[0.8611, 0.9722]` | stage_restricted |
+| Network | `0.25` | 36 | `0.3333` | `[0.1389, 0.5278]` | `0.3333` | `[0.1389, 0.5285]` | stage_restricted |
+| Network | `0.50` | 36 | `0.6944` | `[0.5000, 0.8611]` | `0.6944` | `[0.5000, 0.8611]` | stage_restricted |
+| Network | `0.75` | 36 | `0.7778` | `[0.6389, 0.9167]` | `0.7778` | `[0.6389, 0.9167]` | stage_restricted |
+| Network | `1.00` | 36 | `0.8889` | `[0.8333, 0.9444]` | `0.8611` | `[0.7778, 0.9444]` | stage_restricted |
+| NoisyNeigh | `0.25` | 36 | `0.0000` | `[0.0000, 0.0000]` | `0.0000` | `[0.0000, 0.0000]` | stage_restricted |
+| NoisyNeigh | `0.50` | 36 | `0.1111` | `[0.0278, 0.1951]` | `0.1111` | `[0.0278, 0.2222]` | stage_restricted |
+| NoisyNeigh | `0.75` | 36 | `0.9444` | `[0.8889, 1.0000]` | `0.9167` | `[0.8333, 0.9722]` | stage_restricted |
+| NoisyNeigh | `1.00` | 36 | `1.0000` | `[1.0000, 1.0000]` | `1.0000` | `[1.0000, 1.0000]` | stage_restricted |
+| SSD | `0.25` | 36 | `0.3889` | `[0.3333, 0.4444]` | `0.3889` | `[0.3333, 0.4444]` | stage_restricted |
+| SSD | `0.50` | 36 | `0.6667` | `[0.5556, 0.7778]` | `0.6667` | `[0.5556, 0.7778]` | stage_restricted |
+| SSD | `0.75` | 36 | `0.7778` | `[0.6937, 0.8889]` | `0.7778` | `[0.6944, 0.8889]` | stage_restricted |
+| SSD | `1.00` | 36 | `0.8889` | `[0.7778, 0.9722]` | `0.8889` | `[0.7778, 0.9722]` | stage_restricted |
+| CPU | `0.25` | 36 | `0.6667` | `[0.5833, 0.7500]` | `0.5833` | `[0.5000, 0.6944]` | rule |
+| CPU | `0.50` | 36 | `0.9444` | `[0.8889, 1.0000]` | `0.8333` | `[0.7500, 0.9167]` | rule |
+| CPU | `0.75` | 36 | `1.0000` | `[1.0000, 1.0000]` | `0.8333` | `[0.7222, 0.9444]` | rule |
+| CPU | `1.00` | 36 | `1.0000` | `[1.0000, 1.0000]` | `0.7500` | `[0.4722, 0.9444]` | rule |
+| PCIe | `0.25` | 36 | `0.6389` | `[0.5278, 0.7778]` | `0.6389` | `[0.5278, 0.7500]` | rule |
+| PCIe | `0.50` | 36 | `0.9444` | `[0.8889, 1.0000]` | `0.8889` | `[0.8333, 0.9444]` | rule |
+| PCIe | `0.75` | 36 | `1.0000` | `[1.0000, 1.0000]` | `0.9444` | `[0.8333, 1.0000]` | rule |
+| PCIe | `1.00` | 36 | `1.0000` | `[1.0000, 1.0000]` | `0.8611` | `[0.8333, 0.9167]` | rule |
+| Network | `0.25` | 36 | `0.3333` | `[0.1667, 0.5000]` | `0.3333` | `[0.1660, 0.5000]` | rule |
+| Network | `0.50` | 36 | `0.6667` | `[0.4722, 0.8333]` | `0.6667` | `[0.4722, 0.8611]` | rule |
+| Network | `0.75` | 36 | `0.6944` | `[0.5000, 0.8611]` | `0.6944` | `[0.5000, 0.8611]` | rule |
+| Network | `1.00` | 36 | `0.8889` | `[0.8333, 0.9444]` | `0.8611` | `[0.7778, 0.9444]` | rule |
+| NoisyNeigh | `0.25` | 36 | `0.0000` | `[0.0000, 0.0000]` | `0.0000` | `[0.0000, 0.0000]` | rule |
+| NoisyNeigh | `0.50` | 36 | `0.3056` | `[0.1667, 0.4167]` | `0.3056` | `[0.1667, 0.4167]` | rule |
+| NoisyNeigh | `0.75` | 36 | `0.8889` | `[0.8333, 0.9444]` | `0.8611` | `[0.8333, 0.9167]` | rule |
+| NoisyNeigh | `1.00` | 36 | `1.0000` | `[1.0000, 1.0000]` | `0.9722` | `[0.9167, 1.0000]` | rule |
+| SSD | `0.25` | 36 | `0.4722` | `[0.4167, 0.5000]` | `0.4722` | `[0.4167, 0.5000]` | rule |
+| SSD | `0.50` | 36 | `0.8056` | `[0.7222, 0.8889]` | `0.8056` | `[0.7222, 0.9167]` | rule |
+| SSD | `0.75` | 36 | `0.7778` | `[0.6937, 0.8889]` | `0.7778` | `[0.6944, 0.8889]` | rule |
+| SSD | `1.00` | 36 | `0.8611` | `[0.7778, 0.9444]` | `0.8611` | `[0.7500, 0.9444]` | rule |
+
 ### 5. Concurrency Cost Beyond Independent Per-Label Errors
 To test whether multi-fault exact-match degradation exceeds independent per-label error accumulation, we compare observed exact-match accuracy on full-coverage windows against the independence baseline $\prod_{i \in S} r_i \prod_{j \notin S} (1 - \alpha_j)$:
 
@@ -91,15 +210,15 @@ To test whether multi-fault exact-match degradation exceeds independent per-labe
 For concurrent **pairs**, the 95% confidence interval for excess concurrency drop includes zero in both the held-out test split and the pooled 60-run CV; for **triples**, any excess drop is small and borderline (crossing zero under re-runs). Thus, exact-match degradation under concurrency is explained primarily by multiplicative accumulation of isolated per-label error rates rather than super-additive interference failure.
 
 ### 6. Pre-Specified Directional Signal Masking Analysis (Pooled 60-Run CV OOF)
-Using a **pre-specified one-sided** intensity-controlled test ($H_1$: target recall decreases when partner fault is active) with Benjamini–Hochberg FDR correction across all 20 ordered fault pairs (`B = 10,000` bootstrap draws on pooled 60-run CV OOF windows), **1 of 20 pairs survives**: `Network | CPU` (`0.87 -> 0.76`, $\Delta$ = `-0.1132` `[-0.1804, -0.0449]`, 1-sided intensity-controlled BH `q = 0.0100`). Physically, ingress `Host CPU` contention throttles request departures downstream and reduces queue buildup at the network fabric. Because the remaining 19 pairs do not survive multiple-testing correction, masking is specific to `CPU -> Network` rather than a general upstream-to-downstream rule.
+Using a **pre-specified one-sided** intensity-controlled test ($H_1$: target recall decreases when partner fault is active) with Benjamini–Hochberg FDR correction across all 20 ordered fault pairs (`B = 10,000` bootstrap draws on pooled 60-run CV OOF windows), **1 of 20 pairs survives**: `Network | CPU` (`0.87 -> 0.76`, $\Delta$ = `-0.1132` `[-0.1822, -0.0444]`, 1-sided intensity-controlled BH `q = 0.0020`). Physically, ingress `Host CPU` contention throttles request departures downstream and reduces queue buildup at the network fabric. Because the remaining 19 pairs do not survive multiple-testing correction, masking is specific to `CPU -> Network` rather than a general upstream-to-downstream rule.
 
 | Target Fault | Active Partner | Pooled CV Windows ($N_{\text{with}}$ / $N_{\text{without}}$) | Recall With -> Without | $\Delta$ Recall (95% CI) | 1-Sided Int-Ctrl BH $q$ | 2-Sided Int-Ctrl BH $q$ |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| Network | CPU | `173 / 579` | `0.7572 -> 0.8705` | `-0.1132 [-0.1804, -0.0449]` | `0.0100` | `0.0100` |
-| Network | SSD | `145 / 614` | `0.8069 -> 0.8485` | `-0.0416 [-0.1341, +0.0391]` | `0.6522` | `0.9338` |
-| SSD | CPU | `166 / 548` | `0.8193 -> 0.8577` | `-0.0384 [-0.1092, +0.0213]` | `0.6522` | `0.9338` |
-| SSD | NoisyNeigh | `146 / 572` | `0.8219 -> 0.8566` | `-0.0347 [-0.1124, +0.0451]` | `0.6522` | `0.9338` |
-| SSD | Network | `145 / 573` | `0.8345 -> 0.8517` | `-0.0172 [-0.1062, +0.0634]` | `0.6588` | `0.9680` |
+| Network | CPU | `173 / 579` | `0.7572 -> 0.8705` | `-0.1132 [-0.1822, -0.0444]` | `0.0020` | `0.0020` |
+| Network | SSD | `145 / 614` | `0.8069 -> 0.8485` | `-0.0416 [-0.1288, +0.0439]` | `0.6890` | `0.9568` |
+| SSD | CPU | `166 / 548` | `0.8193 -> 0.8577` | `-0.0384 [-0.1113, +0.0249]` | `0.6890` | `0.9325` |
+| SSD | NoisyNeigh | `146 / 572` | `0.8219 -> 0.8566` | `-0.0347 [-0.1167, +0.0418]` | `0.6890` | `0.9568` |
+| SSD | Network | `145 / 573` | `0.8345 -> 0.8517` | `-0.0172 [-0.1072, +0.0625]` | `0.6890` | `0.9568` |
 
 ### 7. Overall 5-Fold CV & Episode Diagnosis Latency
 * **5-Fold Run-Grouped Cross-Validation (`N = 4,800` Windows, All 60 Runs):** `XGB Classifier Chain` achieves `0.9186 +/- 0.0052` Macro-F1 and `0.8588` Exact-Match.

@@ -1,0 +1,4 @@
+model,macro_f1,micro_f1,exact_match
+Stage-Threshold Rule,0.8961,0.8982,0.8179
+XGB Binary Relevance (63 feat),0.9189,0.9209,0.8588
+XGB Stage-Restricted,0.9051,0.908,0.8377

@@ -1,0 +1,13 @@
+held_out_combination,model,eval_windows,micro_f1,exact_match,component_recalls
+CPU + Network,Stage-Threshold Rule,81,0.9097,0.7037,"{'CPU': 0.975, 'Network': 0.765}"
+CPU + Network,XGB Binary Relevance (63 feat),81,0.6883,0.1481,"{'CPU': 0.864, 'Network': 0.185}"
+CPU + Network,XGB Stage-Restricted,81,0.8754,0.5679,"{'CPU': 0.938, 'Network': 0.667}"
+Network + SSD,Stage-Threshold Rule,69,0.9004,0.6957,"{'Network': 0.812, 'SSD': 0.826}"
+Network + SSD,XGB Binary Relevance (63 feat),69,0.7103,0.2464,"{'Network': 0.464, 'SSD': 0.638}"
+Network + SSD,XGB Stage-Restricted,69,0.8826,0.6377,"{'Network': 0.826, 'SSD': 0.754}"
+PCIe + SSD,Stage-Threshold Rule,73,0.9253,0.7397,"{'PCIe': 0.959, 'SSD': 0.822}"
+PCIe + SSD,XGB Binary Relevance (63 feat),73,0.7769,0.411,"{'PCIe': 0.658, 'SSD': 0.63}"
+PCIe + SSD,XGB Stage-Restricted,73,0.913,0.726,"{'PCIe': 0.945, 'SSD': 0.781}"
+CPU + PCIe + NoisyNeigh,Stage-Threshold Rule,32,0.9208,0.5625,"{'CPU': 1.0, 'PCIe': 0.938, 'NoisyNeigh': 0.969}"
+CPU + PCIe + NoisyNeigh,XGB Binary Relevance (63 feat),32,0.9688,0.8125,"{'CPU': 1.0, 'PCIe': 0.906, 'NoisyNeigh': 1.0}"
+CPU + PCIe + NoisyNeigh,XGB Stage-Restricted,32,0.9543,0.7188,"{'CPU': 1.0, 'PCIe': 0.938, 'NoisyNeigh': 1.0}"
