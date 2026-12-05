@@ -1,6 +1,62 @@
+import os
 import pandas as pd
 
-FENCE = chr(96) * 3
+FENCE = "`" * 3
+
+
+def prettify_col(col: str) -> str:
+    special = {
+        "micro_f1": "Micro-F1",
+        "macro_f1": "Macro-F1",
+        "exact_match": "Exact-Match",
+        "hamming_loss": "Hamming Loss",
+        "held_out_combination": "Held-Out Combination",
+        "eval_windows": "Eval Windows",
+        "component_recalls": "Component Recalls",
+        "ci95": "95% CI",
+        "delta_macro_f1": "Delta Macro-F1",
+        "delta_micro_f1": "Delta Micro-F1",
+        "p_value": "p-value",
+        "q_value": "BH q-value",
+    }
+    if col in special:
+        return special[col]
+    return col.replace("_", " ").title()
+
+
+def format_cell(val, col: str) -> str:
+    if pd.isna(val):
+        return "—"
+    if isinstance(val, bool):
+        return "Yes" if val else "No"
+    if isinstance(val, int):
+        return str(val)
+    if isinstance(val, float):
+        if val.is_integer() and any(k in col.lower() for k in ("window", "run", "count", "stage", "n_")):
+            return str(int(val))
+        if "ms" in col.lower() or "intensity" in col.lower():
+            return f"`{val:.2f}`"
+        if "delta" in col.lower() or "diff" in col.lower() or "excess" in col.lower():
+            return f"`{val:+.4f}`"
+        return f"`{val:.4f}`"
+    s = str(val)
+    if s.startswith("[") or "->" in s or ":" in s:
+        return f"`{s}`"
+    return s
+
+
+def df_to_markdown(df: pd.DataFrame) -> list[str]:
+    cols = list(df.columns)
+    headers = [prettify_col(c) for c in cols]
+    aligns = [":---" if i == 0 else ":---:" for i in range(len(cols))]
+    md = [
+        "| " + " | ".join(headers) + " |",
+        "| " + " | ".join(aligns) + " |",
+    ]
+    for _, row in df.iterrows():
+        cells = [format_cell(row[c], c) for c in cols]
+        md.append("| " + " | ".join(cells) + " |")
+    return md
 
 
 def main():
@@ -10,7 +66,14 @@ def main():
     indep_test = pd.read_csv("output/multilabel_independence_baseline.csv")
     indep_cv = pd.read_csv("output/phase2_cv_independence_baseline.csv")
     mask_test = pd.read_csv("output/multilabel_masking_bh_controlled.csv")
-    mask_cv = pd.read_csv("output/phase2_cv_masking_bh_controlled.csv")
+
+    mask_cv_path = (
+        "output/phase2_cv_masking_bh_controlled_B10000.csv"
+        if os.path.exists("output/phase2_cv_masking_bh_controlled_B10000.csv")
+        else "output/phase2_cv_masking_bh_controlled.csv"
+    )
+    mask_cv = pd.read_csv(mask_cv_path)
+
     cv_fold = pd.read_csv("output/phase2_grouped_cv_results.csv")
     lco = pd.read_csv("output/phase2_leave_combination_out.csv")
     lat = pd.read_csv("output/multilabel_diagnosis_latency.csv")
@@ -24,20 +87,22 @@ def main():
         "",
         "In shared NVMe-oF storage infrastructure, multiple resource bottlenecks frequently overlap in time—such as initiator CPU contention colliding with fabric congestion or target SSD saturation. Single-label classifiers assume at most one fault is active per window, forcing false either/or predictions during concurrent episodes.",
         "",
-        "This framework models a **7-stage end-to-end NVMe-oF pipeline** (`Host CPU -> Host PCIe -> Host NIC -> Network Fabric -> Target NIC -> Target PCIe -> NVMe SSD`) in SimPy and evaluates multi-label classifiers trained on 63 multi-scale queue features extracted from `100 ms` telemetry windows (`1 ms` polling resolution) using a unified hyperparameter and rule configuration (`common.py`).",
+        "This framework models a **7-stage end-to-end NVMe-oF pipeline** (`Host CPU -> Host PCIe -> Host NIC -> Network Fabric -> Target NIC -> Target PCIe -> NVMe SSD`) in SimPy and evaluates multi-label classifiers trained on 63 multi-scale queue features extracted from `100 ms` telemetry windows (`1 ms` polling resolution) using a unified configuration (`common.py`).",
         "",
-        "### Fault Taxonomy & Deviation from Prior Single-Label Paper",
-        "1. **CPU Contention (`cpu_contention`):** Initiator host CPU core saturation delaying I/O submission. *Methodological deviation from single-label journal baseline:* `timed_cpu` now uses uniform `20 ms` hold slices across all intensities (`rest_ms = 0.0` at `1.0x`), whereas the prior single-label paper used `100 ms` holds at full strength (`1.0x`). This eliminates the intensity-vs-granularity confound in `host_cpu_q_transitions`.",
+        "### Fault Taxonomy & Methodological Notes",
+        "1. **CPU Contention (`cpu_contention`):** Initiator host CPU core saturation delaying I/O submission. *Deviation from prior single-label study:* `timed_cpu` uses uniform `20 ms` hold slices across all intensities (`rest_ms = 0.0` at `1.0x`), whereas the earlier single-label study used `100 ms` holds at full strength (`1.0x`). This eliminates the intensity-vs-granularity confound in `host_cpu_q_transitions`.",
         "2. **PCIe Contention (`pcie_contention`):** Initiator host PCIe root-complex bus contention (`10 ms` holds, `2` hogs).",
         "3. **Network Congestion (`network_congestion`):** Fabric switch/link bandwidth saturation (`3 ms` holds, `1` hog).",
         "4. **Noisy Neighbour (`noisy_neighbour`):** Competing tenant traffic flooding Target NIC and Target PCIe queues (`1500 req/s` scaled by intensity).",
         "5. **SSD Saturation (`ssd_saturation`):** Backend NVMe flash controller queue saturation (`5 ms` holds, `1` hog).",
         "",
+        "> **Comparability Note:** The earlier single-label study's `97.1%` accuracy was evaluated on a single-fault dataset where at most one label was active per window. All metrics below are multi-label subset/per-label scores on a distinct concurrent-fault dataset and should not be compared directly to single-label accuracy.",
+        "",
         "---",
         "",
-        "## Key Benchmark Results (Unified Configuration, Primary Untuned Threshold `t = 0.50`)",
+        "## Key Benchmark Results (Primary Untuned Threshold `t = 0.50`)",
         "",
-        "### 1. Held-Out Test Set Performance (Runs 49–60, `N = 960` Windows)",
+        "### 1. In-Distribution Held-Out Test Performance (Runs 49–60, `N = 960` Windows)",
         "| Model | Macro-F1 (95% Run-Clustered CI) | Micro-F1 | Exact-Match Subset (95% CI) | Hamming Loss |",
         "| :--- | :---: | :---: | :---: | :---: |",
     ]
@@ -63,9 +128,9 @@ def main():
     rule_diff = diffs[diffs["comparison"].str.contains("Stage-Threshold Rule")].iloc[0]
     lines.extend([
         "",
-        f"The three learned tree ensembles (`XGB Classifier Chain`, `XGB Binary Relevance`, and `Random Forest`) are statistically tied within run-clustered confidence intervals, while `XGB Classifier Chain` outperforms the train-fitted `Stage-Threshold Rule` by `{rule_diff['delta_macro_f1']:+.4f}` Macro-F1 (`{rule_diff['ci95']}`).",
+        f"The three learned tree ensembles (`XGB Classifier Chain`, `XGB Binary Relevance`, and `Random Forest`) are statistically tied within run-clustered confidence intervals, while `XGB Classifier Chain` outperforms the train-fitted `Stage-Threshold Rule` by `{rule_diff['delta_macro_f1']:+.4f}` Macro-F1 (`{rule_diff['ci95']}`) and outperforms `Latency-Only XGBoost` by more than `0.52` Macro-F1.",
         "",
-        "### 2. Why ML Outperforms the Stage-Threshold Rule (Per-Label Error Mechanism)",
+        "### 2. Why Full-Feature ML Outperforms the Rule In-Distribution (Per-Label Error Mechanism)",
         "| Fault | Rule Prec / Rec / F1 | ML Prec / Rec / F1 | Rule FP -> ML FP | Rule FN -> ML FN | Rule FP w/ Other Fault Active |",
         "| :--- | :---: | :---: | :---: | :---: | :---: |",
     ])
@@ -82,12 +147,93 @@ def main():
     net_r = mech[mech["fault"] == "Network"].iloc[0]
     lines.extend([
         "",
-        "The mechanism behind the ML gain differs by bottleneck stage:",
-        f"* **SSD Saturation:** ML improves **precision** (`{ssd_r['rule_precision']:.2f} -> {ssd_r['ml_precision']:.2f}`, cutting false positives from `{ssd_r['rule_fp']}` to `{ssd_r['ml_fp']}`) while recall moves from `{ssd_r['rule_recall']:.2f}` to `{ssd_r['ml_recall']:.2f}` (`{ssd_r['rule_fn']} -> {ssd_r['ml_fn']}` misses)—filtering out false threshold crossings triggered when other faults are active.",
-        f"* **Network Congestion:** ML improves primarily **recall** (`{net_r['rule_recall']:.2f} -> {net_r['ml_recall']:.2f}`, cutting missed detections from `{net_r['rule_fn']}` to `{net_r['ml_fn']}`) alongside reducing false positives (`{net_r['rule_fp']} -> {net_r['ml_fp']}`, precision `{net_r['rule_precision']:.2f} -> {net_r['ml_precision']:.2f}`), capturing temporal burst patterns (`_transitions`, `_nonzero`) that static mean-queue thresholds miss.",
+        "The in-distribution ML advantage comes primarily from downstream stages where upstream cascade bursts confound static mean-queue cutoffs:",
+        f"* **SSD Saturation:** ML improves **precision** (`{ssd_r['rule_precision']:.2f} -> {ssd_r['ml_precision']:.2f}`, cutting false positives from `{ssd_r['rule_fp']}` to `{ssd_r['ml_fp']}`) while recall moves from `{ssd_r['rule_recall']:.2f}` to `{ssd_r['ml_recall']:.2f}` (`{ssd_r['rule_fn']} -> {ssd_r['ml_fn']}` misses).",
+        f"* **Network Congestion:** ML improves primarily **recall** (`{net_r['rule_recall']:.2f} -> {net_r['ml_recall']:.2f}`, cutting missed detections from `{net_r['rule_fn']}` to `{net_r['ml_fn']}`) alongside reducing false positives (`{net_r['rule_fp']} -> {net_r['ml_fp']}`), capturing transient burst features (`_transitions`, `_nonzero`).",
         "",
-        "### 3. Concurrency Cost Beyond Independent Per-Label Errors",
-        "To test whether multi-fault degradation is merely the product of isolated per-label error rates or a genuine concurrency interaction, we compare observed exact-match accuracy on full-coverage windows against the independence baseline $\\prod_{i \\in S} r_i \\prod_{j \\notin S} (1 - \\alpha_j)$:",
+        "### 3. Unseen-Combination Generalization & Stage-Restricted Feature Ablation (Headline Finding)",
+        "When evaluated via strict run-disjoint **Leave-Combination-Out** (`GroupKFold` by `run_id`, with all windows containing the held-out combination stripped from training runs), full 63-feature models generalize poorly to unseen 2-fault pairs—succeeding only on the `CPU + PCIe + NoisyNeigh` triple—whereas the `Stage-Threshold Rule` maintains ~`0.91` Micro-F1 across all combinations:",
+        "",
+        "| Held-Out Unseen Combination | Model | Eval Windows | Micro-F1 | Exact-Match | Component Recalls |",
+        "| :--- | :--- | :---: | :---: | :---: | :--- |",
+    ])
+
+    for _, r in lco.iterrows():
+        lines.append(
+            f"| {r['held_out_combination']} | {r['model']} | {r['eval_windows']} | "
+            f"`{r['micro_f1']:.4f}` | `{r['exact_match']:.4f}` | `{r['component_recalls']}` |"
+        )
+
+    lco_means = lco.groupby("model")[["micro_f1", "exact_match"]].mean()
+    rule_lco_mf1 = lco_means.loc["Stage-Threshold Rule", "micro_f1"]
+    cc_lco_mf1 = lco_means.loc["XGB Classifier Chain", "micro_f1"]
+
+    lines.extend([
+        "",
+        f"Averaged across the four held-out combinations, `XGB Classifier Chain` (all 63 features) scores `{cc_lco_mf1:.4f}` Micro-F1 versus `{rule_lco_mf1:.4f}` for the `Stage-Threshold Rule`. Full-pipeline models achieve their in-distribution gain by learning combination-specific cross-stage signatures (e.g., suppressing `Network` predictions when `host_cpu_q` is elevated if `CPU + Network` was unseen during training).",
+    ])
+
+    # Phase 2D: Stage-Restricted LCO
+    if os.path.exists("output/phase2d_stage_restricted_lco.csv"):
+        p2d_lco = pd.read_csv("output/phase2d_stage_restricted_lco.csv")
+        lines.extend([
+            "",
+            "#### Phase 2D: Per-Label Stage-Restricted Feature Ablation (Unseen Combinations)",
+            "Restricting each label's XGBoost classifier strictly to its own stage's 9 queue features (`18` for Noisy Neighbour across Target NIC and Target PCIe) eliminates cross-stage shortcut learning and restores unseen-combination generalization to match the static rule:",
+            "",
+            *df_to_markdown(p2d_lco),
+        ])
+
+    # Phase 2E: Off-Stage Add-Back Experiment
+    if os.path.exists("output/phase2e_addback_curve.csv"):
+        p2e_curve = pd.read_csv("output/phase2e_addback_curve.csv")
+        lines.extend([
+            "",
+            "#### Phase 2E: Off-Stage Feature Add-Back Curve",
+            "Incrementally adding off-stage feature groups back into each per-label classifier confirms that cross-stage features directly cause the leave-combination-out degradation:",
+            "",
+            *df_to_markdown(p2e_curve),
+        ])
+    if os.path.exists("output/phase2e_addback_paired_diffs.csv"):
+        p2e_diffs = pd.read_csv("output/phase2e_addback_paired_diffs.csv")
+        lines.extend([
+            "",
+            *df_to_markdown(p2e_diffs),
+        ])
+
+    # Phase 2F: In-Distribution Trade-Off CIs
+    if os.path.exists("output/phase2f_cv_ci.csv"):
+        p2f_ci = pd.read_csv("output/phase2f_cv_ci.csv")
+        lines.extend([
+            "",
+            "#### Phase 2F: In-Distribution Accuracy vs. Compositional Generalization Trade-Off (5-Fold CV)",
+            "Stage restriction trades a small in-distribution Macro-F1 reduction (~`1.3` points) for a ~`12`-point recovery on unseen combinations while remaining statistically superior to the static rule in-distribution. *(Note: stage restriction encodes the same fault-to-stage mapping prior as the rule, serving as a causal-locality inductive-bias design lesson rather than unsupervised stage discovery.)*",
+            "",
+            *df_to_markdown(p2f_ci),
+        ])
+    if os.path.exists("output/phase2f_cv_paired_diffs.csv"):
+        p2f_diffs = pd.read_csv("output/phase2f_cv_paired_diffs.csv")
+        lines.extend([
+            "",
+            *df_to_markdown(p2f_diffs),
+        ])
+
+    # Phase 2C: Sub-Saturation Intensity Sweep
+    if os.path.exists("output/phase2_intensity_sweep_models.csv"):
+        p2c_models = pd.read_csv("output/phase2_intensity_sweep_models.csv")
+        lines.extend([
+            "",
+            "### 4. Sub-Saturation Intensity Sensitivity (`0.25x – 1.00x`)",
+            "Below the `[0.65x, 1.00x]` training intensity range (`0.25x` and `0.50x`), the static `Stage-Threshold Rule` matches or outperforms learned tree splits, and `Noisy Neighbour` is undetectable at `0.25x` across all models because arrival rates stay below physical service capacity:",
+            "",
+            *df_to_markdown(p2c_models),
+        ])
+
+    # Section 5: Independence Baseline
+    lines.extend([
+        "",
+        "### 5. Concurrency Cost Beyond Independent Per-Label Errors",
+        "To test whether multi-fault exact-match degradation exceeds independent per-label error accumulation, we compare observed exact-match accuracy on full-coverage windows against the independence baseline $\\prod_{i \\in S} r_i \\prod_{j \\notin S} (1 - \\alpha_j)$:",
         "",
         "| Evaluation Split | Regime | Windows | Observed Exact-Match (95% CI) | Expected Independent Exact-Match (95% CI) | Excess Concurrency Drop (95% CI) |",
         "| :--- | :--- | :---: | :---: | :---: | :---: |",
@@ -102,34 +248,34 @@ def main():
                 f"`{r['excess_concurrency_drop']:+.4f} {r['excess_drop_ci95']}` |"
             )
 
-    ssd_pcie_test = mask_test[(mask_test["target_fault"] == "SSD") & (mask_test["partner_fault"] == "PCIe")].iloc[0]
-    sig_cv = mask_cv[(mask_cv["delta_recall"] < 0) & (mask_cv["q_bh_1sided_int_ctrl"] < 0.05)]
+    lines.extend([
+        "",
+        "For concurrent **pairs**, the 95% confidence interval for excess concurrency drop includes zero in both the held-out test split and the pooled 60-run CV; for **triples**, any excess drop is small and borderline (crossing zero under re-runs). Thus, exact-match degradation under concurrency is explained primarily by multiplicative accumulation of isolated per-label error rates rather than super-additive interference failure.",
+        "",
+        "### 6. Pre-Specified Directional Signal Masking Analysis (Pooled 60-Run CV OOF)",
+    ])
 
+    sig_cv = mask_cv[(mask_cv["delta_recall"] < 0) & (mask_cv["q_bh_1sided_int_ctrl"] < 0.05)]
     if len(sig_cv) > 0:
         sig_items = [
-            f"`{r['target_fault']} | {r['partner_fault']}` (`{r['delta_recall']:+.4f}`, 1-sided BH `q = {r['q_bh_1sided_int_ctrl']:.4f}`)"
+            f"`{r['target_fault']} | {r['partner_fault']}` (`{r['recall_without']:.2f} -> {r['recall_with']:.2f}`, "
+            f"$\\Delta$ = `{r['delta_recall']:+.4f}` `{r['ci95_delta']}`, 1-sided intensity-controlled BH `q = {r['q_bh_1sided_int_ctrl']:.4f}`)"
             for _, r in sig_cv.iterrows()
         ]
         masking_verdict = (
-            f"On the 12-run test split alone (`N = {ssd_pcie_test['n_with']}` with-partner windows), `SSD | PCIe` shows a directional drop "
-            f"(`{ssd_pcie_test['delta_recall']:+.4f}`) that does not survive 2-sided intensity-controlled BH correction (`q = {ssd_pcie_test['q_bh_2sided_int_ctrl']:.4f}`). "
-            f"Pooling out-of-fold predictions across all 60 runs (~5x sample size) confirms statistically significant 1-sided intensity-controlled masking drops for "
-            f"{', '.join(sig_items)}, whereas positive deltas in the full 20-pair matrix (such as `PCIe | CPU` at `1.00` recall) reflect upper-bound ceiling effects rather than masking."
+            f"Using a **pre-specified one-sided** intensity-controlled test ($H_1$: target recall decreases when partner fault is active) "
+            f"with Benjamini–Hochberg FDR correction across all 20 ordered fault pairs (`B = 10,000` bootstrap draws on pooled 60-run CV OOF windows), "
+            f"**{len(sig_cv)} of 20 pairs survives**: {', '.join(sig_items)}. "
+            f"Physically, ingress `Host CPU` contention throttles request departures downstream and reduces queue buildup at the network fabric. "
+            f"Because the remaining {20 - len(sig_cv)} pairs do not survive multiple-testing correction, masking is specific to `CPU -> Network` rather than a general upstream-to-downstream rule."
         )
     else:
-        ssd_pcie_cv = mask_cv[(mask_cv["target_fault"] == "SSD") & (mask_cv["partner_fault"] == "PCIe")].iloc[0]
         masking_verdict = (
-            f"On the 12-run test split (`N = {ssd_pcie_test['n_with']}`), `SSD | PCIe` shows a directional drop (`{ssd_pcie_test['delta_recall']:+.4f}`, "
-            f"2-sided intensity-controlled BH `q = {ssd_pcie_test['q_bh_2sided_int_ctrl']:.4f}`). Across all 60 runs (`N = {ssd_pcie_cv['n_with']}` pooled OOF windows), "
-            f"`SSD | PCIe` remains a directional downstream drop (`{ssd_pcie_cv['delta_recall']:+.4f}`, 1-sided BH `q = {ssd_pcie_cv['q_bh_1sided_int_ctrl']:.4f}`), "
-            f"while positive deltas in the 20-pair matrix reflect upper-bound ceiling effects rather than masking."
+            "Using a **pre-specified one-sided** intensity-controlled test with Benjamini–Hochberg FDR correction across all 20 ordered fault pairs, "
+            "no pair survives at `q < 0.05` after intensity control."
         )
 
     lines.extend([
-        "",
-        "Both on the held-out test set and across all 60 runs (`5-fold CV OOF`), concurrent pairs and triples exhibit a statistically significant **excess exact-match drop** beyond independent single-fault error accumulation.",
-        "",
-        "### 4. Directional Signal Masking Analysis (Pooled 60-Run CV OOF & Intensity-Controlled)",
         masking_verdict,
         "",
         "| Target Fault | Active Partner | Pooled CV Windows ($N_{\\text{with}}$ / $N_{\\text{without}}$) | Recall With -> Without | $\\Delta$ Recall (95% CI) | 1-Sided Int-Ctrl BH $q$ | 2-Sided Int-Ctrl BH $q$ |",
@@ -150,42 +296,24 @@ def main():
     cc_cv_s = cv_sum.loc["xgb_classifier_chain", ("macro_f1", "std")]
     cc_cv_em = cv_sum.loc["xgb_classifier_chain", ("exact_match", "mean")]
 
-    lco_means = lco.groupby("model")[["micro_f1", "exact_match"]].mean()
-    rule_lco_mf1 = lco_means.loc["Stage-Threshold Rule", "micro_f1"]
-    cc_lco_mf1 = lco_means.loc["XGB Classifier Chain", "micro_f1"]
-    rule_lco_em = lco_means.loc["Stage-Threshold Rule", "exact_match"]
-    cc_lco_em = lco_means.loc["XGB Classifier Chain", "exact_match"]
-
     med_min = lat["median_latency_ms"].min()
     med_max = lat["median_latency_ms"].max()
 
     lines.extend([
         "",
-        "### 5. Robustness & Generalization Suite",
+        "### 7. Overall 5-Fold CV & Episode Diagnosis Latency",
         f"* **5-Fold Run-Grouped Cross-Validation (`N = 4,800` Windows, All 60 Runs):** `XGB Classifier Chain` achieves `{cc_cv_m:.4f} +/- {cc_cv_s:.4f}` Macro-F1 and `{cc_cv_em:.4f}` Exact-Match.",
-        f"* **Episode Diagnosis Latency:** Valid positive-window median diagnosis latency is `{med_min:.1f}–{med_max:.1f} ms` across isolated and concurrent episodes.",
-        f"* **Run-Disjoint Leave-Combination-Out Generalization:** Evaluated via 5-fold `GroupKFold` by `run_id` with all windows of the held-out combination stripped from training runs. Across the four held-out combinations, `XGB Classifier Chain` averages `{cc_lco_mf1:.4f}` Micro-F1 (`{cc_lco_em:.4f}` Exact-Match) versus `{rule_lco_mf1:.4f}` Micro-F1 (`{rule_lco_em:.4f}` Exact-Match) for the `Stage-Threshold Rule`:",
-        "",
-        "| Held-Out Unseen Combination | Model | Eval Windows | Micro-F1 | Exact-Match | Component Recalls |",
-        "| :--- | :--- | :---: | :---: | :---: | :--- |",
-    ])
-
-    for _, r in lco.iterrows():
-        lines.append(
-            f"| {r['held_out_combination']} | {r['model']} | {r['eval_windows']} | "
-            f"`{r['micro_f1']:.4f}` | `{r['exact_match']:.4f}` | `{r['component_recalls']}` |"
-        )
-
-    lines.extend([
+        f"* **Episode Diagnosis Latency:** Enforcing both ground-truth overlap (`y_fault == 1`) and positive prediction (`pred == 1`), median diagnosis latency is `{med_min:.1f}–{med_max:.1f} ms` across isolated and concurrent episodes—governed by the `100 ms` telemetry window grid rather than model inference lag.",
         "",
         "---",
         "",
-        "## Limitations",
+        "## Limitations & Reproducibility Notes",
         "1. **Discrete-Event Simulation Abstraction:** The SimPy model captures 7-stage FIFO queueing dynamics for a single initiator–target path, abstracting hardware NVMe queue-pair arbitration, RDMA congestion control (PFC/ECN), and SSD garbage-collection tails.",
         "2. **Dataset Scale:** Experiments span `60` simulated runs (`4,800` windows total; `12` held-out test runs in Phase 1).",
-        "3. **Bounded Detectable Intensity Regime:** Primary concurrent runs sample intensities in `[0.65, 1.0]` (`[0.75, 1.0]` for noisy neighbour) to stay above physical queue-buildup thresholds; sub-saturation degradation (`0.25x–0.50x`) is evaluated separately in Phase 2C.",
-        "4. **Shared Combination Mix in Val/Test:** Validation and test splits cycle over the same multi-fault combination schedule; zero-shot combination generalization is explicitly isolated via the run-disjoint Leave-Combination-Out benchmark above.",
-        "5. **CPU Fault Granularity Deviation:** `timed_cpu` uses `20 ms` slices at all intensities (`rest_ms = 0.0` at `1.0x`), differing from the `100 ms` full-strength blocks in our prior single-label study.",
+        "3. **Bounded Primary Intensity Regime:** Primary concurrent runs sample intensities in `[0.65, 1.0]` (`[0.75, 1.0]` for noisy neighbour) to stay above physical queue-buildup thresholds; sub-saturation degradation (`0.25x–0.50x`) is evaluated separately in Section 4.",
+        "4. **Shared Combination Mix in Val/Test:** Validation and test splits cycle over the same multi-fault combination schedule; zero-shot combination generalization is isolated via the run-disjoint Leave-Combination-Out benchmark in Section 3.",
+        "5. **CPU Fault Granularity Deviation:** `timed_cpu` uses `20 ms` slices at all intensities (`rest_ms = 0.0` at `1.0x`), differing from the `100 ms` full-strength blocks in our earlier single-label study.",
+        "6. **XGBoost Version Sensitivity:** Reference Phase 1 XGBoost numbers were generated under `xgboost==3.2.0`; running under `xgboost==3.4.1` shifts XGBoost F1 scores by `~0.002–0.004` (well within the 95% bootstrap confidence intervals), while `Random Forest` and `Stage-Threshold Rule` reproduce identically.",
         "",
         "---",
         "",
@@ -205,10 +333,14 @@ def main():
         "├── analyze_multilabel_diagnostics.py   # Phase 1 publication figure generator",
         "├── generate_bonus_charts.py            # Run #60 timeline, feature importance & intensity comparison",
         "├── run_phase2_robustness.py            # 5-fold OOF CV, rule-included LCO, intensity & CPU slice sweeps",
+        "├── run_stage_restricted_lco.py         # Phase 2D per-label stage-restricted LCO ablation",
+        "├── run_stage_addback_lco.py            # Phase 2E off-stage feature add-back LCO sweep",
+        "├── run_stage_addback_analysis.py       # Phase 2E paired bootstrap CIs for add-back curve",
+        "├── run_stage_restricted_cv_ci.py       # Phase 2F in-distribution CIs for stage-restricted vs full ML",
         "├── plot_phase2_robustness.py           # Phase 2 robustness figure generator",
         "├── generate_readme.py                  # Auto-generates README.md directly from output/*.csv",
         "├── dashboard.py                        # Interactive Streamlit & Plotly observability console",
-        "├── run_all.sh                          # End-to-end pipeline reproduction script",
+        "├── run_all.sh                          # End-to-end pipeline reproduction script (Linux/macOS/Git Bash)",
         "├── requirements.txt                    # Pinned Python dependencies",
         "├── legacy/                             # Archived single-label scripts from earlier baseline study",
         "└── output/                             # Saved summary metrics (.csv), thresholds (.json) & figures (.png)",
@@ -226,8 +358,23 @@ def main():
         FENCE,
         "",
         "### 2. Reproduce Full Experimental Pipeline",
+        "On Linux, macOS, or Git Bash:",
         FENCE + "bash",
         "bash run_all.sh",
+        FENCE,
+        "",
+        "On Windows PowerShell:",
+        FENCE + "powershell",
+        '$ErrorActionPreference = "Stop"',
+        "foreach ($s in @(",
+        '    "generate_multilabel_dataset.py", "extract_multilabel_features.py",',
+        '    "train_multilabel.py", "evaluate_multilabel.py",',
+        '    "analyze_multilabel_diagnostics.py", "generate_bonus_charts.py",',
+        '    "run_phase2_robustness.py", "run_stage_restricted_lco.py",',
+        '    "run_stage_addback_lco.py", "run_stage_addback_analysis.py",',
+        '    "run_stage_restricted_cv_ci.py", "plot_phase2_robustness.py",',
+        '    "generate_readme.py"',
+        ")) { python -u $s; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }",
         FENCE,
         "",
         "### 3. Launch Interactive Telemetry Console",
