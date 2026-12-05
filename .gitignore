@@ -20,6 +20,8 @@ output/random_faults_*.csv
 output/granger_*.csv
 output/gnn_*.pt
 output/gnn_*.csv
+output/*.joblib
+output/*.pkl
 
 # Temporary archives & text bundles
 *.zip

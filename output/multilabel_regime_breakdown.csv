@@ -1,37 +1,37 @@
-model,slice,windows,macro_f1,micro_f1,weighted_f1,hamming_loss,exact_match,jaccard_samples
-Stage-Threshold Rule,"Baseline (0 faults, full-cov)",288,0.0,0.0,0.0,0.0042,0.9826,0.9826
-Stage-Threshold Rule,"Isolated (1 fault, full-cov all int)",204,0.9135,0.9135,0.9166,0.0353,0.8431,0.884
-Stage-Threshold Rule,"Concurrent Pairs (2 faults, full-cov all int)",156,0.8981,0.9025,0.9062,0.0795,0.6667,0.8494
-Stage-Threshold Rule,"Concurrent Triples (3 faults, full-cov all int)",48,0.9358,0.9437,0.9432,0.0667,0.6875,0.8993
-Stage-Threshold Rule,"Concurrent All (>=2, full-cov all int)",204,0.9093,0.9152,0.9172,0.0765,0.6716,0.8611
-Stage-Threshold Rule,"Isolated (full-cov, 1.0x intensity only)",52,0.8813,0.8772,0.894,0.0538,0.7885,0.8654
-Stage-Threshold Rule,"Concurrent All (full-cov, 1.0x intensity only)",51,0.8897,0.898,0.9132,0.098,0.6078,0.8513
-Stage-Threshold Rule,"Isolated (full-cov, 0.65-0.99x variable int)",152,0.9258,0.9272,0.9274,0.0289,0.8618,0.8904
-Stage-Threshold Rule,"Concurrent All (full-cov, 0.65-0.99x variable int)",153,0.9165,0.9215,0.9209,0.0693,0.6928,0.8644
-Random Forest (t=0.50),"Baseline (0 faults, full-cov)",288,0.0,0.0,0.0,0.0028,0.9861,0.9861
-Random Forest (t=0.50),"Isolated (1 fault, full-cov all int)",204,0.942,0.9426,0.9427,0.0225,0.8873,0.9069
-Random Forest (t=0.50),"Concurrent Pairs (2 faults, full-cov all int)",156,0.937,0.9431,0.9409,0.0436,0.8013,0.8953
-Random Forest (t=0.50),"Concurrent Triples (3 faults, full-cov all int)",48,0.9087,0.9259,0.9182,0.0833,0.6458,0.8646
-Random Forest (t=0.50),"Concurrent All (>=2, full-cov all int)",204,0.9295,0.9378,0.9345,0.0529,0.7647,0.8881
-Random Forest (t=0.50),"Isolated (full-cov, 1.0x intensity only)",52,0.9512,0.9515,0.951,0.0192,0.9038,0.9231
-Random Forest (t=0.50),"Concurrent All (full-cov, 1.0x intensity only)",51,0.9153,0.9395,0.9292,0.051,0.7451,0.8922
-Random Forest (t=0.50),"Isolated (full-cov, 0.65-0.99x variable int)",152,0.9396,0.9396,0.9394,0.0237,0.8816,0.9013
-Random Forest (t=0.50),"Concurrent All (full-cov, 0.65-0.99x variable int)",153,0.9318,0.9372,0.9349,0.0536,0.7712,0.8867
-XGB Binary Relevance (t=0.50),"Baseline (0 faults, full-cov)",288,0.0,0.0,0.0,0.0021,0.9896,0.9896
-XGB Binary Relevance (t=0.50),"Isolated (1 fault, full-cov all int)",204,0.9536,0.9548,0.9544,0.0176,0.9118,0.9216
-XGB Binary Relevance (t=0.50),"Concurrent Pairs (2 faults, full-cov all int)",156,0.9329,0.9384,0.9367,0.0474,0.7885,0.8889
-XGB Binary Relevance (t=0.50),"Concurrent Triples (3 faults, full-cov all int)",48,0.8852,0.9104,0.8973,0.1,0.5625,0.8385
-XGB Binary Relevance (t=0.50),"Concurrent All (>=2, full-cov all int)",204,0.9206,0.9298,0.926,0.0598,0.7353,0.877
-XGB Binary Relevance (t=0.50),"Isolated (full-cov, 1.0x intensity only)",52,0.9629,0.9608,0.96,0.0154,0.9231,0.9327
-XGB Binary Relevance (t=0.50),"Concurrent All (full-cov, 1.0x intensity only)",51,0.88,0.9159,0.9,0.0706,0.6667,0.8627
-XGB Binary Relevance (t=0.50),"Isolated (full-cov, 0.65-0.99x variable int)",152,0.951,0.9527,0.9523,0.0184,0.9079,0.9178
-XGB Binary Relevance (t=0.50),"Concurrent All (full-cov, 0.65-0.99x variable int)",153,0.9288,0.9344,0.932,0.0562,0.7582,0.8818
-XGB Classifier Chain (t=0.50),"Baseline (0 faults, full-cov)",288,0.0,0.0,0.0,0.0021,0.9896,0.9896
-XGB Classifier Chain (t=0.50),"Isolated (1 fault, full-cov all int)",204,0.9503,0.9521,0.9515,0.0186,0.9069,0.9167
-XGB Classifier Chain (t=0.50),"Concurrent Pairs (2 faults, full-cov all int)",156,0.9415,0.9467,0.9448,0.041,0.8141,0.9017
-XGB Classifier Chain (t=0.50),"Concurrent Triples (3 faults, full-cov all int)",48,0.904,0.9225,0.9136,0.0875,0.5833,0.8576
-XGB Classifier Chain (t=0.50),"Concurrent All (>=2, full-cov all int)",204,0.9312,0.9392,0.9359,0.052,0.7598,0.8913
-XGB Classifier Chain (t=0.50),"Isolated (full-cov, 1.0x intensity only)",52,0.9629,0.9608,0.96,0.0154,0.9231,0.9327
-XGB Classifier Chain (t=0.50),"Concurrent All (full-cov, 1.0x intensity only)",51,0.9233,0.9444,0.9363,0.0471,0.7647,0.9052
-XGB Classifier Chain (t=0.50),"Isolated (full-cov, 0.65-0.99x variable int)",152,0.9466,0.9492,0.9484,0.0197,0.9013,0.9112
-XGB Classifier Chain (t=0.50),"Concurrent All (full-cov, 0.65-0.99x variable int)",153,0.9319,0.9374,0.935,0.0536,0.7582,0.8867
+model,slice,windows,macro_f1,micro_f1,weighted_f1,hamming_loss,exact_match,window_fpr,jaccard_samples
+Stage-Threshold Rule,"Baseline (0 faults, full-cov)",288,,,,0.0021,0.9896,0.0104,0.9896
+Stage-Threshold Rule,"Isolated (1 fault, full-cov all int)",204,0.9077,0.9104,0.911,0.0353,0.8333,,0.8636
+Stage-Threshold Rule,"Concurrent Pairs (2 faults, full-cov all int)",156,0.9007,0.91,0.9082,0.0705,0.6923,,0.8504
+Stage-Threshold Rule,"Concurrent Triples (3 faults, full-cov all int)",48,0.9311,0.9391,0.9368,0.0708,0.7083,,0.8889
+Stage-Threshold Rule,"Concurrent All (>=2, full-cov all int)",204,0.9103,0.9191,0.9169,0.0706,0.6961,,0.8595
+Stage-Threshold Rule,"Isolated (full-cov, 1.0x intensity only)",52,0.8794,0.8868,0.8949,0.0462,0.7885,,0.8429
+Stage-Threshold Rule,"Concurrent All (full-cov, 1.0x intensity only)",51,0.9373,0.9478,0.9487,0.0471,0.8039,,0.9183
+Stage-Threshold Rule,"Isolated (full-cov, 0.65-0.99x variable int)",152,0.9184,0.9189,0.9182,0.0316,0.8487,,0.8706
+Stage-Threshold Rule,"Concurrent All (full-cov, 0.65-0.99x variable int)",153,0.9009,0.9091,0.9056,0.0784,0.6601,,0.8399
+Random Forest (t=0.50),"Baseline (0 faults, full-cov)",288,,,,0.0042,0.9826,0.0174,0.9826
+Random Forest (t=0.50),"Isolated (1 fault, full-cov all int)",204,0.9442,0.9453,0.9454,0.0216,0.8922,,0.9118
+Random Forest (t=0.50),"Concurrent Pairs (2 faults, full-cov all int)",156,0.929,0.9357,0.934,0.05,0.7756,,0.8878
+Random Forest (t=0.50),"Concurrent Triples (3 faults, full-cov all int)",48,0.9146,0.9333,0.9243,0.075,0.6667,,0.875
+Random Forest (t=0.50),"Concurrent All (>=2, full-cov all int)",204,0.9262,0.935,0.9319,0.0559,0.75,,0.8848
+Random Forest (t=0.50),"Isolated (full-cov, 1.0x intensity only)",52,0.9483,0.9524,0.9537,0.0192,0.9038,,0.9327
+Random Forest (t=0.50),"Concurrent All (full-cov, 1.0x intensity only)",51,0.9325,0.9469,0.9457,0.0471,0.7843,,0.915
+Random Forest (t=0.50),"Isolated (full-cov, 0.65-0.99x variable int)",152,0.9422,0.9428,0.9424,0.0224,0.8882,,0.9046
+Random Forest (t=0.50),"Concurrent All (full-cov, 0.65-0.99x variable int)",153,0.9234,0.9309,0.9272,0.0588,0.7386,,0.8747
+XGB Binary Relevance (t=0.50),"Baseline (0 faults, full-cov)",288,,,,0.0035,0.9861,0.0139,0.9861
+XGB Binary Relevance (t=0.50),"Isolated (1 fault, full-cov all int)",204,0.9581,0.9598,0.9594,0.0157,0.9216,,0.9289
+XGB Binary Relevance (t=0.50),"Concurrent Pairs (2 faults, full-cov all int)",156,0.9347,0.942,0.9393,0.0449,0.7885,,0.8953
+XGB Binary Relevance (t=0.50),"Concurrent Triples (3 faults, full-cov all int)",48,0.9177,0.9343,0.927,0.075,0.6667,,0.8802
+XGB Binary Relevance (t=0.50),"Concurrent All (>=2, full-cov all int)",204,0.9309,0.9396,0.9362,0.052,0.7598,,0.8917
+XGB Binary Relevance (t=0.50),"Isolated (full-cov, 1.0x intensity only)",52,0.9629,0.9608,0.96,0.0154,0.9231,,0.9327
+XGB Binary Relevance (t=0.50),"Concurrent All (full-cov, 1.0x intensity only)",51,0.9486,0.96,0.9589,0.0353,0.8235,,0.9314
+XGB Binary Relevance (t=0.50),"Isolated (full-cov, 0.65-0.99x variable int)",152,0.958,0.9595,0.9589,0.0158,0.9211,,0.9276
+XGB Binary Relevance (t=0.50),"Concurrent All (full-cov, 0.65-0.99x variable int)",153,0.9247,0.9325,0.9284,0.0575,0.7386,,0.8785
+XGB Classifier Chain (t=0.50),"Baseline (0 faults, full-cov)",288,,,,0.0035,0.9861,0.0139,0.9861
+XGB Classifier Chain (t=0.50),"Isolated (1 fault, full-cov all int)",204,0.9554,0.9574,0.957,0.0167,0.9167,,0.9265
+XGB Classifier Chain (t=0.50),"Concurrent Pairs (2 faults, full-cov all int)",156,0.9354,0.9421,0.94,0.0449,0.7949,,0.8974
+XGB Classifier Chain (t=0.50),"Concurrent Triples (3 faults, full-cov all int)",48,0.9177,0.9343,0.927,0.075,0.6667,,0.8802
+XGB Classifier Chain (t=0.50),"Concurrent All (>=2, full-cov all int)",204,0.9313,0.9397,0.9366,0.052,0.7647,,0.8934
+XGB Classifier Chain (t=0.50),"Isolated (full-cov, 1.0x intensity only)",52,0.9607,0.9608,0.9602,0.0154,0.9231,,0.9327
+XGB Classifier Chain (t=0.50),"Concurrent All (full-cov, 1.0x intensity only)",51,0.9427,0.9554,0.9537,0.0392,0.8235,,0.9248
+XGB Classifier Chain (t=0.50),"Isolated (full-cov, 0.65-0.99x variable int)",152,0.9552,0.9562,0.9557,0.0171,0.9145,,0.9243
+XGB Classifier Chain (t=0.50),"Concurrent All (full-cov, 0.65-0.99x variable int)",153,0.9272,0.9344,0.9308,0.0562,0.7451,,0.8829

@@ -1,130 +1,97 @@
 import random
 
 
-def _validate_intensity(intensity):
-    if not (0.0 < intensity <= 1.0):
-        raise ValueError(f"intensity must be in (0.0, 1.0], got {intensity}")
+def timed_pcie(env, pipeline, duration_ms, num_hogs=2, hog_time_ms=10.0, intensity=1.0):
+    rest_ms = 1.0 if intensity >= 1.0 else (hog_time_ms + 1.0) / intensity - hog_time_ms
 
-
-def timed_pcie(env, pipeline, duration_ms, num_hogs=2, hog_time_ms=10, intensity=1.0):
-    _validate_intensity(intensity)
-    rest_time_ms = (hog_time_ms + 1.0) / intensity - hog_time_ms
-
-    def hog_process():
+    def hog():
         end = env.now + duration_ms
-
         while env.now < end:
             with pipeline.host_pcie.request() as req:
                 yield req
+                rem = max(0.0, end - env.now)
+                if rem > 0:
+                    yield env.timeout(min(hog_time_ms, rem))
+            if rest_ms > 0:
+                rem = max(0.0, end - env.now)
+                if rem > 0:
+                    yield env.timeout(min(rest_ms, rem))
 
-                remaining = max(0.0, end - env.now)
-                if remaining > 0:
-                    yield env.timeout(min(hog_time_ms, remaining))
-
-            remaining = max(0.0, end - env.now)
-            if remaining > 0:
-                yield env.timeout(min(rest_time_ms, remaining))
-
-    processes = [env.process(hog_process()) for _ in range(num_hogs)]
-    yield env.all_of(processes)
+    procs = [env.process(hog()) for _ in range(num_hogs)]
+    yield env.all_of(procs)
 
 
-def timed_cpu(env, pipeline, duration_ms, num_hogs=4, hog_time_ms=100, intensity=1.0):
-    _validate_intensity(intensity)
-    effective_hog_ms = hog_time_ms if intensity >= 1.0 else min(hog_time_ms, 20.0)
-    rest_time_ms = (
-        0.0
-        if intensity >= 1.0
-        else effective_hog_ms * (1.0 - intensity) / intensity
-    )
+def timed_cpu(env, pipeline, duration_ms, num_hogs=4, slice_ms=20.0, intensity=1.0):
+    """Unified 20 ms hold slice across all intensities (rest_ms=0.0 at 1.0x)."""
+    rest_ms = 0.0 if intensity >= 1.0 else slice_ms * (1.0 - intensity) / intensity
 
-    def hog_process():
+    def hog():
         end = env.now + duration_ms
-
         while env.now < end:
             with pipeline.host_cpu.request() as req:
                 yield req
+                rem = max(0.0, end - env.now)
+                if rem > 0:
+                    yield env.timeout(min(slice_ms, rem))
+            if rest_ms > 0:
+                rem = max(0.0, end - env.now)
+                if rem > 0:
+                    yield env.timeout(min(rest_ms, rem))
 
-                remaining = max(0.0, end - env.now)
-                if remaining > 0:
-                    yield env.timeout(min(effective_hog_ms, remaining))
-
-            if rest_time_ms > 0:
-                remaining = max(0.0, end - env.now)
-                if remaining > 0:
-                    yield env.timeout(min(rest_time_ms, remaining))
-
-    processes = [env.process(hog_process()) for _ in range(num_hogs)]
-    yield env.all_of(processes)
+    procs = [env.process(hog()) for _ in range(num_hogs)]
+    yield env.all_of(procs)
 
 
-def timed_ssd(env, pipeline, duration_ms, hog_time_ms=5, intensity=1.0):
-    _validate_intensity(intensity)
-    rest_time_ms = (hog_time_ms + 1.0) / intensity - hog_time_ms
+def timed_ssd(env, pipeline, duration_ms, hog_time_ms=5.0, intensity=1.0):
+    rest_ms = 1.0 if intensity >= 1.0 else (hog_time_ms + 1.0) / intensity - hog_time_ms
     end = env.now + duration_ms
-
     while env.now < end:
         with pipeline.ssd.request() as req:
             yield req
+            rem = max(0.0, end - env.now)
+            if rem > 0:
+                yield env.timeout(min(hog_time_ms, rem))
+        if rest_ms > 0:
+            rem = max(0.0, end - env.now)
+            if rem > 0:
+                yield env.timeout(min(rest_ms, rem))
 
-            remaining = max(0.0, end - env.now)
-            if remaining > 0:
-                yield env.timeout(min(hog_time_ms, remaining))
 
-        remaining = max(0.0, end - env.now)
-        if remaining > 0:
-            yield env.timeout(min(rest_time_ms, remaining))
-
-
-def timed_network(env, pipeline, duration_ms, hog_time_ms=3, intensity=1.0):
-    _validate_intensity(intensity)
-    rest_time_ms = (hog_time_ms + 1.0) / intensity - hog_time_ms
+def timed_network(env, pipeline, duration_ms, hog_time_ms=3.0, intensity=1.0):
+    rest_ms = 1.0 if intensity >= 1.0 else (hog_time_ms + 1.0) / intensity - hog_time_ms
     end = env.now + duration_ms
-
     while env.now < end:
         with pipeline.network.request() as req:
             yield req
+            rem = max(0.0, end - env.now)
+            if rem > 0:
+                yield env.timeout(min(hog_time_ms, rem))
+        if rest_ms > 0:
+            rem = max(0.0, end - env.now)
+            if rem > 0:
+                yield env.timeout(min(rest_ms, rem))
 
-            remaining = max(0.0, end - env.now)
-            if remaining > 0:
-                yield env.timeout(min(hog_time_ms, remaining))
 
-        remaining = max(0.0, end - env.now)
-        if remaining > 0:
-            yield env.timeout(min(rest_time_ms, remaining))
-
-
-def timed_noisy_neighbour(
-    env,
-    pipeline,
-    duration_ms,
-    rate_per_sec=1500,
-    intensity=1.0,
-):
-    _validate_intensity(intensity)
+def timed_noisy_neighbour(env, pipeline, duration_ms, rate_per_sec=1500.0, intensity=1.0):
     effective_rate = rate_per_sec * intensity
+    if effective_rate <= 0:
+        yield env.timeout(duration_ms)
+        return
     end = env.now + duration_ms
 
-    def neighbour_request():
-        for stage_name, mean_time in [
-            ("target_nic", 1.0),
-            ("target_pcie", 1.0),
-        ]:
-            resource = getattr(pipeline, stage_name)
-
-            with resource.request() as req:
-                yield req
-                yield env.timeout(pipeline.service_time(mean_time))
+    def noise_req():
+        with pipeline.target_nic.request() as r1:
+            yield r1
+            yield env.timeout(pipeline.service_time(1.0))
+        with pipeline.target_pcie.request() as r2:
+            yield r2
+            yield env.timeout(pipeline.service_time(1.0))
 
     while env.now < end:
-        gap = random.expovariate(effective_rate / 1000.0)
-        remaining = end - env.now
-
-        if gap > remaining:
-            yield env.timeout(remaining)
+        inter = random.expovariate(effective_rate / 1000.0)
+        rem = max(0.0, end - env.now)
+        if inter >= rem:
+            yield env.timeout(rem)
             break
-
-        yield env.timeout(gap)
-
-        if env.now < end:
-            env.process(neighbour_request())
+        yield env.timeout(inter)
+        env.process(noise_req())

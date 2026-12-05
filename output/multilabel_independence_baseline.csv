@@ -1,0 +1,4 @@
+regime,windows,observed_exact_match,independence_expected_exact_match,excess_concurrency_drop
+Isolated (1 fault),204,0.9167,0.9234,0.0068
+Concurrent Pairs (2 faults),156,0.7949,0.8644,0.0695
+Concurrent Triples (3 faults),48,0.6667,0.8124,0.1457

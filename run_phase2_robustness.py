@@ -11,34 +11,21 @@ from sklearn.model_selection import GroupKFold
 from sklearn.multioutput import ClassifierChain, MultiOutputClassifier
 from xgboost import XGBClassifier
 
+from common import (
+    FAULT_CLASSES,
+    RF_PARAMS,
+    SHORT_NAMES,
+    TARGET_COLUMNS,
+    XGB_PARAMS,
+    PerStageThresholdRule,
+)
 from pipeline import Pipeline
-from random_faults import timed_network, timed_noisy_neighbour, timed_pcie, timed_ssd
+from random_faults import timed_cpu, timed_network, timed_noisy_neighbour, timed_pcie, timed_ssd
 from telemetry import sample_queues
 from workload import generate_requests
 
 os.makedirs("output", exist_ok=True)
 
-
-class PerStageThresholdRule:
-    """Stub required for unpickling stage_threshold_rule from multilabel_models.joblib."""
-    pass
-
-
-FAULT_CLASSES = [
-    "cpu_contention",
-    "pcie_contention",
-    "network_congestion",
-    "noisy_neighbour",
-    "ssd_saturation",
-]
-SHORT_NAMES = {
-    "cpu_contention": "CPU",
-    "pcie_contention": "PCIe",
-    "network_congestion": "Network",
-    "noisy_neighbour": "NoisyNeigh",
-    "ssd_saturation": "SSD",
-}
-TARGET_COLS = [f"y_{f}" for f in FAULT_CLASSES]
 STAGE_QUEUE_COLS = [
     "host_cpu_q",
     "host_pcie_q",
@@ -48,53 +35,14 @@ STAGE_QUEUE_COLS = [
     "target_pcie_q",
     "ssd_q",
 ]
-FAULT_PRIMARY_QUEUE = {
-    "cpu_contention": ["host_cpu_q_mean"],
-    "pcie_contention": ["host_pcie_q_mean"],
-    "network_congestion": ["network_q_mean"],
-    "noisy_neighbour": ["target_nic_q_mean", "target_pcie_q_mean"],
-    "ssd_saturation": ["ssd_q_mean"],
-}
 
 
 def make_xgb():
-    return XGBClassifier(
-        n_estimators=200,
-        max_depth=5,
-        learning_rate=0.08,
-        subsample=0.85,
-        colsample_bytree=0.85,
-        random_state=42,
-        eval_metric="logloss",
-        n_jobs=-1,
-    )
+    return XGBClassifier(**XGB_PARAMS)
 
 
-def fit_stage_rule(X_train_df, Y_train):
-    thresholds = {}
-    for j, fname in enumerate(FAULT_CLASSES):
-        q_cols = FAULT_PRIMARY_QUEUE[fname]
-        sig = X_train_df[q_cols].max(axis=1).values
-        y_col = Y_train[:, j]
-        cand_grid = np.unique(np.quantile(sig, np.linspace(0.05, 0.95, 60)))
-        best_thr, best_f1 = 0.01, -1.0
-        for thr in cand_grid:
-            pred = (sig >= thr).astype(int)
-            score = f1_score(y_col, pred, zero_division=0)
-            if score > best_f1:
-                best_f1 = score
-                best_thr = float(thr)
-        thresholds[fname] = best_thr
-    return thresholds
-
-
-def predict_stage_rule(X_test_df, thresholds):
-    preds = np.zeros((len(X_test_df), len(FAULT_CLASSES)), dtype=int)
-    for j, fname in enumerate(FAULT_CLASSES):
-        q_cols = FAULT_PRIMARY_QUEUE[fname]
-        sig = X_test_df[q_cols].max(axis=1).values
-        preds[:, j] = (sig >= thresholds[fname]).astype(int)
-    return preds
+def make_rf():
+    return RandomForestClassifier(**RF_PARAMS)
 
 
 def run_clustered_boot_ci(run_ids, Y_true, Y_pred, n_boot=1500, seed=42):
@@ -132,7 +80,7 @@ def experiment_2a_grouped_cv(df, queue_cols, lat_cols):
     gkf = GroupKFold(n_splits=5)
     X_q = df[queue_cols].values
     X_l = df[lat_cols].values
-    Y = df[TARGET_COLS].values
+    Y = df[TARGET_COLUMNS].values
     groups = df["run_id"].values
 
     model_specs = [
@@ -149,9 +97,9 @@ def experiment_2a_grouped_cv(df, queue_cols, lat_cols):
     for fold_idx, (tr_idx, te_idx) in enumerate(gkf.split(X_q, Y, groups=groups), start=1):
         Y_tr, Y_te = Y[tr_idx], Y[te_idx]
 
-        # 1. Stage-Threshold Rule
-        rule_thr = fit_stage_rule(df.iloc[tr_idx], Y_tr)
-        oof_preds["Stage-Threshold Rule (fold-fit)"][te_idx] = predict_stage_rule(df.iloc[te_idx], rule_thr)
+        # 1. Unified Stage-Threshold Rule
+        rule = PerStageThresholdRule().fit(df.iloc[tr_idx], Y_tr)
+        oof_preds["Stage-Threshold Rule (fold-fit)"][te_idx] = rule.predict(df.iloc[te_idx])
 
         # 2. Latency-Only XGBoost
         lat_clf = MultiOutputClassifier(make_xgb())
@@ -161,7 +109,7 @@ def experiment_2a_grouped_cv(df, queue_cols, lat_cols):
         ).astype(int)
 
         # 3. Random Forest
-        rf_clf = RandomForestClassifier(n_estimators=300, random_state=42, n_jobs=-1)
+        rf_clf = make_rf()
         rf_clf.fit(X_q[tr_idx], Y_tr)
         oof_preds["Random Forest Multi-Output (t=0.50)"][te_idx] = np.column_stack(
             [p[:, 1] >= 0.5 for p in rf_clf.predict_proba(X_q[te_idx])]
@@ -174,7 +122,7 @@ def experiment_2a_grouped_cv(df, queue_cols, lat_cols):
             [p[:, 1] >= 0.5 for p in br_clf.predict_proba(X_q[te_idx])]
         ).astype(int)
 
-        # 5. XGB Classifier Chain (physical order 0->1->2->3->4)
+        # 5. XGB Classifier Chain (physical pipeline order 0->1->2->3->4)
         cc_clf = ClassifierChain(make_xgb(), order=[0, 1, 2, 3, 4], random_state=42)
         cc_clf.fit(X_q[tr_idx], Y_tr)
         oof_preds["XGB Classifier Chain (t=0.50)"][te_idx] = (cc_clf.predict_proba(X_q[te_idx]) >= 0.5).astype(int)
@@ -206,12 +154,13 @@ def experiment_2a_grouped_cv(df, queue_cols, lat_cols):
 
     out_df = pd.DataFrame(summary_rows)
     out_df.to_csv("output/phase2_5fold_grouped_cv.csv", index=False)
+    out_df.to_csv("output/phase2_cv_summary.csv", index=False)
     fold_df.to_csv("output/phase2_5fold_per_fold.csv", index=False)
     return out_df
 
 
 # ==============================================================================
-# EXPERIMENT 2B: Leave-Combination-Out (Zero-Shot Generalization to Unseen Combos)
+# EXPERIMENT 2B: Run-Disjoint Leave-Combination-Out Zero-Shot Generalization
 # ==============================================================================
 def experiment_2b_leave_combo_out(df, queue_cols):
     holdout_combos = [
@@ -222,33 +171,43 @@ def experiment_2b_leave_combo_out(df, queue_cols):
     ]
 
     X_q = df[queue_cols].values
-    Y = df[TARGET_COLS].values
+    Y = df[TARGET_COLUMNS].values
     combos = df["combo_label"].values
+    groups = df["run_id"].values
     full_cov = (df["is_pure_full_coverage"].values == 1)
+    gkf = GroupKFold(n_splits=5)
 
     rows = []
     for held_combo in holdout_combos:
-        train_mask = (combos != held_combo)
-        test_mask = (combos == held_combo) & full_cov
-
-        X_tr, Y_tr = X_q[train_mask], Y[train_mask]
-        X_te, Y_te = X_q[test_mask], Y[test_mask]
-
-        models = {
-            "XGB Binary Relevance (Zero-Shot)": MultiOutputClassifier(make_xgb()),
-            "XGB Classifier Chain (Zero-Shot)": ClassifierChain(make_xgb(), order=[0, 1, 2, 3, 4], random_state=42),
-        }
-
+        has_combo = (combos == held_combo)
         active_idx = [j for j, f in enumerate(FAULT_CLASSES) if f in held_combo.split("+")]
         short_combo = "+".join(SHORT_NAMES[FAULT_CLASSES[j]] for j in active_idx)
 
-        for m_label, clf in models.items():
-            clf.fit(X_tr, Y_tr)
-            if isinstance(clf, MultiOutputClassifier):
-                yp = np.column_stack([p[:, 1] >= 0.5 for p in clf.predict_proba(X_te)]).astype(int)
-            else:
-                yp = (clf.predict_proba(X_te) >= 0.5).astype(int)
+        for m_label, builder in [
+            ("XGB Binary Relevance (Zero-Shot)", lambda: MultiOutputClassifier(make_xgb())),
+            ("XGB Classifier Chain (Zero-Shot)", lambda: ClassifierChain(make_xgb(), order=[0, 1, 2, 3, 4], random_state=42)),
+        ]:
+            yt_all, yp_all = [], []
 
+            # Hold out whole runs in each fold AND drop held_combo windows from train runs
+            for tr_idx, te_idx in gkf.split(X_q, Y, groups=groups):
+                clean_tr = tr_idx[~has_combo[tr_idx]]
+                eval_te = te_idx[has_combo[te_idx] & full_cov[te_idx]]
+                if len(eval_te) == 0:
+                    continue
+
+                clf = builder()
+                clf.fit(X_q[clean_tr], Y[clean_tr])
+                if isinstance(clf, MultiOutputClassifier):
+                    yp_fold = np.column_stack([p[:, 1] >= 0.5 for p in clf.predict_proba(X_q[eval_te])]).astype(int)
+                else:
+                    yp_fold = (clf.predict_proba(X_q[eval_te]) >= 0.5).astype(int)
+
+                yt_all.append(Y[eval_te])
+                yp_all.append(yp_fold)
+
+            Y_te = np.vstack(yt_all)
+            yp = np.vstack(yp_all)
             per_fault_rec = [
                 f"{SHORT_NAMES[FAULT_CLASSES[j]]}={recall_score(Y_te[:, j], yp[:, j], zero_division=0):.2f}"
                 for j in active_idx
@@ -256,7 +215,7 @@ def experiment_2b_leave_combo_out(df, queue_cols):
             rows.append({
                 "held_out_combination": short_combo,
                 "model": m_label,
-                "test_windows": int(np.sum(test_mask)),
+                "test_windows": int(len(Y_te)),
                 "zero_shot_exact_match": round(accuracy_score(Y_te, yp), 4),
                 "zero_shot_micro_f1": round(f1_score(Y_te, yp, average="micro", zero_division=0), 4),
                 "zero_shot_hamming": round(hamming_loss(Y_te, yp), 4),
@@ -269,31 +228,10 @@ def experiment_2b_leave_combo_out(df, queue_cols):
 
 
 # ==============================================================================
-# Simulation Helper for Experiments 2C & 2D
+# Feature Extraction Helper for Simulations (Experiments 2C & 2D)
 # ==============================================================================
-def timed_cpu_granular(env, pipeline, duration_ms, num_hogs=4, slice_ms=20.0, intensity=1.0):
-    rest_ms = 0.0 if intensity >= 1.0 else slice_ms * (1.0 - intensity) / intensity
-
-    def hog():
-        end = env.now + duration_ms
-        while env.now < end:
-            with pipeline.host_cpu.request() as req:
-                yield req
-                rem = max(0.0, end - env.now)
-                if rem > 0:
-                    yield env.timeout(min(slice_ms, rem))
-            if rest_ms > 0:
-                rem = max(0.0, end - env.now)
-                if rem > 0:
-                    yield env.timeout(min(rest_ms, rem))
-
-    procs = [env.process(hog()) for _ in range(num_hogs)]
-    yield env.all_of(procs)
-
-
-def extract_63_features_from_queues(q_df, feature_cols, win_ms=100, sim_time=4000):
+def extract_63_features_from_queues(q_df, feature_cols, win_ms=100, sim_time=1000):
     rows = []
-    meta = []
     for ws in range(0, sim_time, win_ms):
         we = ws + win_ms
         sub = q_df[(q_df["time"] >= ws) & (q_df["time"] < we)]
@@ -320,17 +258,39 @@ def extract_63_features_from_queues(q_df, feature_cols, win_ms=100, sim_time=400
             fdict[f"{col}_transitions"] = float(np.sum(np.diff(arr) != 0)) if len(arr) > 1 else 0.0
             fdict[f"{col}_above_mean"] = float(np.mean(arr > mean_v))
         rows.append([fdict[c] for c in feature_cols])
-        meta.append((ws, we))
-    return np.asarray(rows, dtype=float), meta
+    return np.asarray(rows, dtype=float)
+
+
+def _cell_boot_ci(seed_ids, yt_arr, yp_arr, active_idx, n_boot=1500, rng_seed=42):
+    groups = [np.where(seed_ids == s)[0] for s in np.unique(seed_ids)]
+    n_g = len(groups)
+
+    def _metrics(yt, yp):
+        rec = float(np.mean([recall_score(yt[:, j], yp[:, j], zero_division=0) for j in active_idx]))
+        em = float(accuracy_score(yt, yp))
+        return rec, em
+
+    pt_r, pt_e = _metrics(yt_arr, yp_arr)
+    rng = np.random.default_rng(rng_seed)
+    br, be = np.empty(n_boot), np.empty(n_boot)
+    for b in range(n_boot):
+        idx = np.concatenate([groups[g] for g in rng.integers(0, n_g, size=n_g)])
+        br[b], be[b] = _metrics(yt_arr[idx], yp_arr[idx])
+    return (
+        pt_r,
+        f"{pt_r:.4f} [{np.percentile(br, 2.5):.4f}, {np.percentile(br, 97.5):.4f}]",
+        pt_e,
+        f"{pt_e:.4f} [{np.percentile(be, 2.5):.4f}, {np.percentile(be, 97.5):.4f}]",
+    )
 
 
 # ==============================================================================
-# EXPERIMENT 2C: Low-Intensity Sweep (0.25x, 0.50x, 0.75x, 1.00x)
+# EXPERIMENT 2C: Intensity Sweep (0.25x to 1.00x) with 95% Bootstrap CIs
 # ==============================================================================
 def experiment_2c_intensity_sweep(cc_model, feature_cols):
     intensities = [0.25, 0.50, 0.75, 1.00]
     fault_fns = {
-        "cpu_contention": lambda env, p, d, inten: timed_cpu_granular(env, p, d, slice_ms=20.0, intensity=inten),
+        "cpu_contention": lambda env, p, d, inten: timed_cpu(env, p, d, slice_ms=20.0, intensity=inten),
         "pcie_contention": lambda env, p, d, inten: timed_pcie(env, p, d, intensity=inten),
         "network_congestion": lambda env, p, d, inten: timed_network(env, p, d, intensity=inten),
         "noisy_neighbour": lambda env, p, d, inten: timed_noisy_neighbour(env, p, d, intensity=inten),
@@ -351,8 +311,8 @@ def experiment_2c_intensity_sweep(cc_model, feature_cols):
     seed_counter = 9000
     for inten in intensities:
         for regime, active_faults in scenarios:
-            yt_list, yp_list = [], []
-            for _ in range(4):
+            yt_list, yp_list, s_list = [], [], []
+            for s_idx in range(6):  # 6 seeds * 6 windows = 36 full-coverage windows per cell
                 seed_counter += 1
                 random.seed(seed_counter)
                 env = simpy.Environment()
@@ -370,25 +330,29 @@ def experiment_2c_intensity_sweep(cc_model, feature_cols):
 
                 env.run(until=1000.0)
                 q_df = pd.DataFrame(q_log)
-                X_w, _ = extract_63_features_from_queues(q_df, feature_cols, win_ms=100, sim_time=1000)
+                X_w = extract_63_features_from_queues(q_df, feature_cols, win_ms=100, sim_time=1000)
                 preds = (cc_model.predict_proba(X_w) >= 0.50).astype(int)
 
                 y_target = np.array([1 if f in active_faults else 0 for f in FAULT_CLASSES], dtype=int)
                 for idx in range(2, 8):
                     yt_list.append(y_target)
                     yp_list.append(preds[idx])
+                    s_list.append(s_idx)
 
             yt_arr = np.asarray(yt_list)
             yp_arr = np.asarray(yp_list)
+            s_arr = np.asarray(s_list)
             active_idx = [FAULT_CLASSES.index(f) for f in active_faults]
-            mean_active_rec = float(np.mean([recall_score(yt_arr[:, j], yp_arr[:, j], zero_division=0) for j in active_idx]))
+            pt_r, r_ci, pt_e, e_ci = _cell_boot_ci(s_arr, yt_arr, yp_arr, active_idx)
             rows.append({
                 "intensity": inten,
                 "regime": regime,
                 "scenario": "+".join(SHORT_NAMES[f] for f in active_faults),
                 "windows": len(yt_arr),
-                "active_fault_recall": round(mean_active_rec, 4),
-                "exact_match": round(accuracy_score(yt_arr, yp_arr), 4),
+                "active_fault_recall": round(pt_r, 4),
+                "recall_95ci": r_ci,
+                "exact_match": round(pt_e, 4),
+                "exact_match_95ci": e_ci,
             })
 
     out_df = pd.DataFrame(rows)
@@ -422,7 +386,7 @@ def experiment_2d_cpu_granularity(cc_model, feature_cols):
 
                 def launch_cpu():
                     yield env.timeout(200.0)
-                    yield env.process(timed_cpu_granular(env, pipe, 600.0, num_hogs=4, slice_ms=slice_ms, intensity=0.75))
+                    yield env.process(timed_cpu(env, pipe, 600.0, num_hogs=4, slice_ms=slice_ms, intensity=0.75))
 
                 env.process(launch_cpu())
                 if "network_congestion" in active_faults:
@@ -438,7 +402,7 @@ def experiment_2d_cpu_granularity(cc_model, feature_cols):
 
                 env.run(until=1000.0)
                 q_df = pd.DataFrame(q_log)
-                X_w, _ = extract_63_features_from_queues(q_df, feature_cols, win_ms=100, sim_time=1000)
+                X_w = extract_63_features_from_queues(q_df, feature_cols, win_ms=100, sim_time=1000)
                 preds = (cc_model.predict_proba(X_w) >= 0.50).astype(int)
 
                 y_target = np.array([1 if f in active_faults else 0 for f in FAULT_CLASSES], dtype=int)
@@ -484,16 +448,16 @@ def main():
     print(cv_df.to_string(index=False))
 
     print("\n" + "=" * 95)
-    print("PHASE 2B: LEAVE-COMBINATION-OUT ZERO-SHOT GENERALIZATION (t=0.50)")
+    print("PHASE 2B: RUN-DISJOINT LEAVE-COMBINATION-OUT ZERO-SHOT GENERALIZATION (t=0.50)")
     print("=" * 95)
     lco_df = experiment_2b_leave_combo_out(df, queue_cols)
     print(lco_df.to_string(index=False))
 
     print("\n" + "=" * 95)
-    print("PHASE 2C: LOW-INTENSITY SENSITIVITY SWEEP (0.25x TO 1.00x, FULL-COVERAGE WINDOWS)")
+    print("PHASE 2C: INTENSITY SENSITIVITY SWEEP (0.25x TO 1.00x) WITH 95% BOOTSTRAP CIs")
     print("=" * 95)
     int_df = experiment_2c_intensity_sweep(cc_model, queue_cols)
-    piv_int = int_df.pivot(index=["regime", "scenario"], columns="intensity", values="active_fault_recall")
+    piv_int = int_df.pivot(index=["regime", "scenario"], columns="intensity", values="recall_95ci")
     print(piv_int.to_string())
 
     print("\n" + "=" * 95)
