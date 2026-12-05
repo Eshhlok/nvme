@@ -21,6 +21,7 @@ output/granger_*.csv
 output/gnn_*.pt
 output/gnn_*.csv
 output/*.joblib
+output/*_queues.csv
 output/*.pkl
 
 # Temporary archives & text bundles

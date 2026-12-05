@@ -329,7 +329,7 @@ def run_intensity_sweep(cc_model, queue_cols):
 
 def run_cpu_slice_sweep(cc_model, queue_cols):
     print("\n" + "=" * 88)
-    print("PHASE 2D: timed_cpu DUTY-CYCLE HOLD GRANULARITY SWEEP (0.75x INTENSITY)")
+    print("PHASE 2G: timed_cpu DUTY-CYCLE HOLD GRANULARITY SWEEP (0.75x INTENSITY)")
     print("=" * 88)
 
     slices = [2.0, 5.0, 10.0, 20.0]
