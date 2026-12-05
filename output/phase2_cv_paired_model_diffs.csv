@@ -1,0 +1,4 @@
+comparison,delta_macro_f1,ci95,significant
+XGB Classifier Chain - XGB Binary Relevance,-0.0001,"[-0.0016, +0.0014]",False
+XGB Classifier Chain - Random Forest,-0.0026,"[-0.0060, +0.0009]",False
+XGB Classifier Chain - Stage-Threshold Rule,0.0226,"[+0.0171, +0.0288]",True

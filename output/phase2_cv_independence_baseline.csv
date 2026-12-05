@@ -1,0 +1,4 @@
+regime,windows,observed_exact_match,obs_ci95,independence_expected_exact_match,exp_ci95,excess_concurrency_drop,excess_drop_ci95,p_excess_gt0
+Isolated (1 fault),1023,0.9159,"[0.9006, 0.9305]",0.9239,"[0.9085, 0.9386]",0.008,"[-0.0009, +0.0170]",0.036
+Concurrent Pairs (2 faults),781,0.8399,"[0.8128, 0.8668]",0.8661,"[0.8378, 0.8932]",0.0261,"[-0.0106, +0.0605]",0.0805
+Concurrent Triples (3 faults),240,0.7458,"[0.6792, 0.8083]",0.8125,"[0.7694, 0.8519]",0.0667,"[+0.0004, +0.1315]",0.023

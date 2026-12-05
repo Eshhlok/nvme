@@ -1,0 +1,21 @@
+model,regime,fault,support,precision,recall,recall_ci95,f1
+Stage-Threshold Rule (train-fit),Isolated (full-cov),CPU,44,1.0,0.9318,"0.9318 [0.8704, 1.0000]",0.9647
+Stage-Threshold Rule (train-fit),Isolated (full-cov),PCIe,41,1.0,0.9512,"0.9512 [0.9032, 1.0000]",0.975
+Stage-Threshold Rule (train-fit),Isolated (full-cov),Network,44,0.8372,0.8182,"0.8182 [0.6511, 0.9423]",0.8276
+Stage-Threshold Rule (train-fit),Isolated (full-cov),NoisyNeigh,40,1.0,1.0,"1.0000 [1.0000, 1.0000]",1.0
+Stage-Threshold Rule (train-fit),Isolated (full-cov),SSD,35,0.7714,0.7714,"0.7714 [0.6667, 0.9091]",0.7714
+Stage-Threshold Rule (train-fit),Concurrent (full-cov),CPU,101,1.0,0.9802,"0.9802 [0.9454, 1.0000]",0.99
+Stage-Threshold Rule (train-fit),Concurrent (full-cov),PCIe,99,0.9898,0.9798,"0.9798 [0.9532, 1.0000]",0.9848
+Stage-Threshold Rule (train-fit),Concurrent (full-cov),Network,86,0.8077,0.7326,"0.7326 [0.6438, 0.8182]",0.7683
+Stage-Threshold Rule (train-fit),Concurrent (full-cov),NoisyNeigh,90,1.0,1.0,"1.0000 [1.0000, 1.0000]",1.0
+Stage-Threshold Rule (train-fit),Concurrent (full-cov),SSD,80,0.8714,0.7625,"0.7625 [0.6526, 0.8684]",0.8133
+XGB Classifier Chain (t=0.50),Isolated (full-cov),CPU,44,1.0,0.9318,"0.9318 [0.8704, 1.0000]",0.9647
+XGB Classifier Chain (t=0.50),Isolated (full-cov),PCIe,41,1.0,0.9268,"0.9268 [0.8444, 1.0000]",0.962
+XGB Classifier Chain (t=0.50),Isolated (full-cov),Network,44,0.9767,0.9545,"0.9545 [0.8696, 1.0000]",0.9655
+XGB Classifier Chain (t=0.50),Isolated (full-cov),NoisyNeigh,40,1.0,1.0,"1.0000 [1.0000, 1.0000]",1.0
+XGB Classifier Chain (t=0.50),Isolated (full-cov),SSD,35,0.9375,0.8571,"0.8571 [0.7857, 0.9444]",0.8955
+XGB Classifier Chain (t=0.50),Concurrent (full-cov),CPU,101,1.0,0.9703,"0.9703 [0.9213, 1.0000]",0.9849
+XGB Classifier Chain (t=0.50),Concurrent (full-cov),PCIe,99,0.9898,0.9798,"0.9798 [0.9532, 1.0000]",0.9848
+XGB Classifier Chain (t=0.50),Concurrent (full-cov),Network,86,0.9167,0.7674,"0.7674 [0.6591, 0.8590]",0.8354
+XGB Classifier Chain (t=0.50),Concurrent (full-cov),NoisyNeigh,90,1.0,1.0,"1.0000 [1.0000, 1.0000]",1.0
+XGB Classifier Chain (t=0.50),Concurrent (full-cov),SSD,80,0.9385,0.7625,"0.7625 [0.5918, 0.8955]",0.8414

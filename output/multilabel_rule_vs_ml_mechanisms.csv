@@ -1,0 +1,6 @@
+fault,rule_precision,ml_precision,rule_recall,ml_recall,rule_f1,ml_f1,rule_fp,ml_fp,rule_fn,ml_fn,rule_fp_upstream_active,rule_fp_other_fault_active,rule_fp_baseline_0fault
+CPU,0.9041,0.9159,0.9612,0.9515,0.9318,0.9333,21,18,8,10,0,7,14
+PCIe,0.9327,0.936,0.97,0.95,0.951,0.9429,14,13,6,10,6,10,4
+Network,0.8182,0.8862,0.7297,0.8,0.7714,0.8409,30,19,50,37,24,26,4
+NoisyNeigh,0.9337,0.9735,0.9946,1.0,0.9632,0.9866,13,5,1,0,1,5,8
+SSD,0.795,0.8897,0.7853,0.7914,0.7901,0.8377,33,16,35,34,24,25,8

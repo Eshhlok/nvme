@@ -20,7 +20,6 @@ SHORT_NAMES = {
 
 TARGET_COLUMNS = [f"y_{f}" for f in FAULT_CLASSES]
 
-# Unified XGBoost hyperparameters across Phase 1 and Phase 2
 XGB_PARAMS = {
     "n_estimators": 300,
     "max_depth": 6,
@@ -40,7 +39,6 @@ RF_PARAMS = {
     "n_jobs": -1,
 }
 
-# Primary stage queue mean feature mapped to each fault class
 STAGE_MEAN_COL = {
     "cpu_contention": "host_cpu_q_mean",
     "pcie_contention": "host_pcie_q_mean",

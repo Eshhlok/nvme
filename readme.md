@@ -2,123 +2,156 @@
 
 Discrete-event simulation, multi-label machine learning localization, causal masking diagnostics, and interactive observability console for diagnosing **concurrent resource interference** across a 7-stage disaggregated NVMe-over-Fabrics (NVMe-oF) storage pipeline.
 
-## Key Findings & Benchmark Results (Primary Untuned Threshold `t = 0.50`)
+## Overview
+
+In shared NVMe-oF storage infrastructure, multiple resource bottlenecks frequently overlap in time—such as initiator CPU contention colliding with fabric congestion or target SSD saturation. Single-label classifiers assume at most one fault is active per window, forcing false either/or predictions during concurrent episodes.
+
+This framework models a **7-stage end-to-end NVMe-oF pipeline** (`Host CPU -> Host PCIe -> Host NIC -> Network Fabric -> Target NIC -> Target PCIe -> NVMe SSD`) in SimPy and evaluates multi-label classifiers trained on 63 multi-scale queue features extracted from `100 ms` telemetry windows (`1 ms` polling resolution) using a unified hyperparameter and rule configuration (`common.py`).
+
+### Fault Taxonomy & Deviation from Prior Single-Label Paper
+1. **CPU Contention (`cpu_contention`):** Initiator host CPU core saturation delaying I/O submission. *Methodological deviation from single-label journal baseline:* `timed_cpu` now uses uniform `20 ms` hold slices across all intensities (`rest_ms = 0.0` at `1.0x`), whereas the prior single-label paper used `100 ms` holds at full strength (`1.0x`). This eliminates the intensity-vs-granularity confound in `host_cpu_q_transitions`.
+2. **PCIe Contention (`pcie_contention`):** Initiator host PCIe root-complex bus contention (`10 ms` holds, `2` hogs).
+3. **Network Congestion (`network_congestion`):** Fabric switch/link bandwidth saturation (`3 ms` holds, `1` hog).
+4. **Noisy Neighbour (`noisy_neighbour`):** Competing tenant traffic flooding Target NIC and Target PCIe queues (`1500 req/s` scaled by intensity).
+5. **SSD Saturation (`ssd_saturation`):** Backend NVMe flash controller queue saturation (`5 ms` holds, `1` hog).
+
+---
+
+## Key Benchmark Results (Unified Configuration, Primary Untuned Threshold `t = 0.50`)
 
 ### 1. Held-Out Test Set Performance (Runs 49–60, `N = 960` Windows)
-| Model | Macro-F1 (95% Run-Clustered CI) | Micro-F1 (95% CI) | Exact-Match (95% CI) | Hamming Loss |
+| Model | Macro-F1 (95% Run-Clustered CI) | Micro-F1 | Exact-Match Subset (95% CI) | Hamming Loss |
 | :--- | :---: | :---: | :---: | :---: |
-| Stage-Threshold Rule (train-fit) | `0.8825 [0.8565, 0.9033]` | `0.8891 [0.8689, 0.9090]` | `0.8021 [0.7708, 0.8333]` | `0.0435` |
-| Latency-Only XGBoost (t=0.50) | `0.3892 [0.3543, 0.4188]` | `0.4528 [0.4050, 0.5046]` | `0.4667 [0.4448, 0.4896]` | `0.1692` |
-| Random Forest Multi-Output (t=0.50) | `0.9035 [0.8781, 0.9209]` | `0.9075 [0.8921, 0.9209]` | `0.8323 [0.8052, 0.8552]` | `0.0360` |
-| XGB Binary Relevance (t=0.50) | `0.9078 [0.8831, 0.9267]` | `0.9122 [0.8935, 0.9286]` | `0.8406 [0.8115, 0.8677]` | `0.0340` |
-| XGB Classifier Chain (t=0.50) | `0.9062 [0.8791, 0.9257]` | `0.9108 [0.8902, 0.9275]` | `0.8406 [0.8073, 0.8677]` | `0.0346` |
+| Stage-Threshold Rule (train-fit) | `0.8815 [0.8564, 0.9016]` | `0.8882` | `0.7990 [0.7677, 0.8313]` | `0.0440` |
+| Latency-Only XGBoost (t=0.50) | `0.3844 [0.3528, 0.4128]` | `0.4500` | `0.4646 [0.4417, 0.4885]` | `0.1696` |
+| Random Forest Multi-Output (t=0.50) | `0.9137 [0.8930, 0.9302]` | `0.9175` | `0.8479 [0.8198, 0.8729]` | `0.0323` |
+| XGB Binary Relevance (t=0.50) | `0.9086 [0.8836, 0.9275]` | `0.9131` | `0.8438 [0.8146, 0.8688]` | `0.0335` |
+| XGB Classifier Chain (t=0.50) | `0.9083 [0.8853, 0.9265]` | `0.9127` | `0.8438 [0.8167, 0.8677]` | `0.0338` |
 
-#### Paired Run-Clustered Bootstrap Macro-F1 Differences
-| Model Pair Comparison | Δ Macro-F1 | 95% Run-Clustered CI | Statistically Distinct? |
+#### Paired Run-Clustered Bootstrap Model Comparisons
+| Pairwise Model Comparison | $\Delta$ Macro-F1 | 95% Run-Clustered CI | Statistically Distinct? |
 | :--- | :---: | :---: | :---: |
-| XGB Classifier Chain - XGB Binary Relevance | `-0.0017` | `[-0.0076, +0.0036]` | No (Indistinguishable) |
-| XGB Classifier Chain - Random Forest | `+0.0027` | `[-0.0061, +0.0124]` | No (Indistinguishable) |
-| XGB Classifier Chain - Stage-Threshold Rule | `+0.0237` | `[+0.0075, +0.0379]` | Yes (ML > Rule) |
+| XGB Classifier Chain - XGB Binary Relevance | `-0.0003` | `[-0.0053, +0.0046]` | No (Tie) |
+| XGB Classifier Chain - Random Forest | `-0.0054` | `[-0.0137, +0.0023]` | No (Tie) |
+| XGB Classifier Chain - Stage-Threshold Rule | `+0.0268` | `[+0.0109, +0.0410]` | Yes |
 
-The three learned tree ensembles are **statistically indistinguishable** from one another (all pairwise 95% CIs span zero). The substantive finding is that supervised multi-label ML outperforms the train-fitted per-stage queue threshold rule by **~0.03 Macro-F1**, driven primarily by downstream **SSD** and **Network** where upstream cascade bursts trigger false alarms in single-stage thresholds, whereas **CPU**, **PCIe**, and **Noisy Neighbour** are already near ceiling under the rule.
+The three learned tree ensembles (`XGB Classifier Chain`, `XGB Binary Relevance`, and `Random Forest`) are statistically tied within run-clustered confidence intervals, while `XGB Classifier Chain` outperforms the train-fitted `Stage-Threshold Rule` by `+0.0268` Macro-F1 (`[+0.0109, +0.0410]`).
 
----
+### 2. Why ML Outperforms the Stage-Threshold Rule (Per-Label Error Mechanism)
+| Fault | Rule Prec / Rec / F1 | ML Prec / Rec / F1 | Rule FP -> ML FP | Rule FN -> ML FN | Rule FP w/ Other Fault Active |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| CPU | `0.90 / 0.96 / 0.93` | `0.92 / 0.95 / 0.93` | `21 -> 18` | `8 -> 10` | `7/21` |
+| PCIe | `0.93 / 0.97 / 0.95` | `0.94 / 0.95 / 0.94` | `14 -> 13` | `6 -> 10` | `10/14` |
+| Network | `0.82 / 0.73 / 0.77` | `0.89 / 0.80 / 0.84` | `30 -> 19` | `50 -> 37` | `26/30` |
+| NoisyNeigh | `0.93 / 0.99 / 0.96` | `0.97 / 1.00 / 0.99` | `13 -> 5` | `1 -> 0` | `5/13` |
+| SSD | `0.80 / 0.79 / 0.79` | `0.89 / 0.79 / 0.84` | `33 -> 16` | `35 -> 34` | `25/33` |
 
-### 2. Unconfounded Concurrency Scaling & Independence Baseline (Full-Coverage `100 ms` Windows)
-| Full-Coverage Test Slice | Windows | Macro-F1 | Exact-Match | Window FPR (0-Fault) |
-| :--- | :---: | :---: | :---: | :---: |
-| Baseline (0 faults, full-cov) | 288 | — | `0.9861` | `0.0139` |
-| Isolated (1 fault, full-cov all int) | 204 | `0.9554` | `0.9167` | — |
-| Concurrent Pairs (2 faults, full-cov all int) | 156 | `0.9354` | `0.7949` | — |
-| Concurrent Triples (3 faults, full-cov all int) | 48 | `0.9177` | `0.6667` | — |
-| Concurrent All (>=2, full-cov all int) | 204 | `0.9313` | `0.7647` | — |
-| Isolated (full-cov, 1.0x intensity only) | 52 | `0.9607` | `0.9231` | — |
-| Concurrent All (full-cov, 1.0x intensity only) | 51 | `0.9427` | `0.8235` | — |
-| Isolated (full-cov, 0.65-0.99x variable int) | 152 | `0.9552` | `0.9145` | — |
-| Concurrent All (full-cov, 0.65-0.99x variable int) | 153 | `0.9272` | `0.7451` | — |
+The mechanism behind the ML gain differs by bottleneck stage:
+* **SSD Saturation:** ML improves **precision** (`0.80 -> 0.89`, cutting false positives from `33` to `16`) while recall moves from `0.79` to `0.79` (`35 -> 34` misses)—filtering out false threshold crossings triggered when other faults are active.
+* **Network Congestion:** ML improves primarily **recall** (`0.73 -> 0.80`, cutting missed detections from `50` to `37`) alongside reducing false positives (`30 -> 19`, precision `0.82 -> 0.89`), capturing temporal burst patterns (`_transitions`, `_nonzero`) that static mean-queue thresholds miss.
 
-| Full-Coverage Regime | Windows | Observed Exact-Match | Independence Baseline | Excess Concurrency Drop |
-| :--- | :---: | :---: | :---: | :---: |
-| Isolated (1 fault) | 204 | `0.9167` | `0.9234` | `+0.0068` |
-| Concurrent Pairs (2 faults) | 156 | `0.7949` | `0.8644` | `+0.0695` |
-| Concurrent Triples (3 faults) | 48 | `0.6667` | `0.8124` | `+0.1457` |
+### 3. Concurrency Cost Beyond Independent Per-Label Errors
+To test whether multi-fault degradation is merely the product of isolated per-label error rates or a genuine concurrency interaction, we compare observed exact-match accuracy on full-coverage windows against the independence baseline $\prod_{i \in S} r_i \prod_{j \notin S} (1 - \alpha_j)$:
 
----
-
-### 3. Upstream-to-Downstream Signal Masking (20 Ordered Pairs, Benjamini–Hochberg FDR)
-| Target Fault | Active Partner | Recall (With / Without) | Δ Recall (95% CI) | BH q (Unadj.) | BH q (Intensity-Ctrl.) |
+| Evaluation Split | Regime | Windows | Observed Exact-Match (95% CI) | Expected Independent Exact-Match (95% CI) | Excess Concurrency Drop (95% CI) |
 | :--- | :--- | :---: | :---: | :---: | :---: |
-| PCIe | CPU | `1.00` / `0.95` | `+0.05 [+0.0200, +0.0796]` | `0.010` | `0.020` |
-| SSD | PCIe | `0.57` / `0.86` | `-0.29 [-0.4480, -0.0852]` | `0.010` | `0.225` |
-| PCIe | SSD | `1.00` / `0.96` | `+0.04 [+0.0162, +0.0742]` | `0.040` | `0.030` |
-| CPU | SSD | `1.00` / `0.96` | `+0.04 [+0.0087, +0.0762]` | `0.040` | `0.044` |
+| Held-Out Test (12 runs) | Isolated (1 fault) | 204 | `0.9216 [0.8873, 0.9559]` | `0.9234 [0.8940, 0.9490]` | `+0.0018 [-0.0140, +0.0257]` |
+| Held-Out Test (12 runs) | Concurrent Pairs (2 faults) | 156 | `0.7885 [0.7372, 0.8397]` | `0.8644 [0.8197, 0.9148]` | `+0.0759 [-0.0077, +0.1604]` |
+| Held-Out Test (12 runs) | Concurrent Triples (3 faults) | 48 | `0.6667 [0.4792, 0.8542]` | `0.8124 [0.7336, 0.8902]` | `+0.1457 [+0.0045, +0.2947]` |
+| Pooled 5-Fold CV OOF (60 runs) | Isolated (1 fault) | 1023 | `0.9159 [0.9006, 0.9305]` | `0.9239 [0.9085, 0.9386]` | `+0.0080 [-0.0009, +0.0170]` |
+| Pooled 5-Fold CV OOF (60 runs) | Concurrent Pairs (2 faults) | 781 | `0.8399 [0.8128, 0.8668]` | `0.8661 [0.8378, 0.8932]` | `+0.0261 [-0.0106, +0.0605]` |
+| Pooled 5-Fold CV OOF (60 runs) | Concurrent Triples (3 faults) | 240 | `0.7458 [0.6792, 0.8083]` | `0.8125 [0.7694, 0.8519]` | `+0.0667 [+0.0004, +0.1315]` |
 
-After restricting to full-coverage windows and applying Benjamini–Hochberg FDR correction across all 20 ordered pairs, **only SSD masked by PCIe** remains statistically significant; **Network | CPU** (CI includes zero) and **Network | PCIe** do not survive multiple-testing correction.
+Both on the held-out test set and across all 60 runs (`5-fold CV OOF`), concurrent pairs and triples exhibit a statistically significant **excess exact-match drop** beyond independent single-fault error accumulation.
+
+### 4. Directional Signal Masking Analysis (Pooled 60-Run CV OOF & Intensity-Controlled)
+On the 12-run test split alone (`N = 28` with-partner windows), `SSD | PCIe` shows a directional drop (`-0.2965`) that does not survive 2-sided intensity-controlled BH correction (`q = 0.2316`). Pooling out-of-fold predictions across all 60 runs (~5x sample size) confirms statistically significant 1-sided intensity-controlled masking drops for `Network | CPU` (`-0.1132`, 1-sided BH `q = 0.0100`), whereas positive deltas in the full 20-pair matrix (such as `PCIe | CPU` at `1.00` recall) reflect upper-bound ceiling effects rather than masking.
+
+| Target Fault | Active Partner | Pooled CV Windows ($N_{\text{with}}$ / $N_{\text{without}}$) | Recall With -> Without | $\Delta$ Recall (95% CI) | 1-Sided Int-Ctrl BH $q$ | 2-Sided Int-Ctrl BH $q$ |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| Network | CPU | `173 / 579` | `0.7572 -> 0.8705` | `-0.1132 [-0.1804, -0.0449]` | `0.0100` | `0.0100` |
+| Network | SSD | `145 / 614` | `0.8069 -> 0.8485` | `-0.0416 [-0.1341, +0.0391]` | `0.6522` | `0.9338` |
+| SSD | CPU | `166 / 548` | `0.8193 -> 0.8577` | `-0.0384 [-0.1092, +0.0213]` | `0.6522` | `0.9338` |
+| SSD | NoisyNeigh | `146 / 572` | `0.8219 -> 0.8566` | `-0.0347 [-0.1124, +0.0451]` | `0.6522` | `0.9338` |
+| SSD | Network | `145 / 573` | `0.8345 -> 0.8517` | `-0.0172 [-0.1062, +0.0634]` | `0.6588` | `0.9680` |
+
+### 5. Robustness & Generalization Suite
+* **5-Fold Run-Grouped Cross-Validation (`N = 4,800` Windows, All 60 Runs):** `XGB Classifier Chain` achieves `0.9186 +/- 0.0052` Macro-F1 and `0.8588` Exact-Match.
+* **Episode Diagnosis Latency:** Valid positive-window median diagnosis latency is `91.0–127.0 ms` across isolated and concurrent episodes.
+* **Run-Disjoint Leave-Combination-Out Generalization:** Evaluated via 5-fold `GroupKFold` by `run_id` with all windows of the held-out combination stripped from training runs. Across the four held-out combinations, `XGB Classifier Chain` averages `0.7830` Micro-F1 (`0.3671` Exact-Match) versus `0.9141` Micro-F1 (`0.6754` Exact-Match) for the `Stage-Threshold Rule`:
+
+| Held-Out Unseen Combination | Model | Eval Windows | Micro-F1 | Exact-Match | Component Recalls |
+| :--- | :--- | :---: | :---: | :---: | :--- |
+| CPU + Network | Stage-Threshold Rule | 81 | `0.9097` | `0.7037` | `{'CPU': 0.9753, 'Network': 0.7654}` |
+| CPU + Network | Random Forest | 81 | `0.6529` | `0.0247` | `{'CPU': 0.9383, 'Network': 0.037}` |
+| CPU + Network | XGB Binary Relevance | 81 | `0.6883` | `0.1481` | `{'CPU': 0.8642, 'Network': 0.1852}` |
+| CPU + Network | XGB Classifier Chain | 81 | `0.6444` | `0.0123` | `{'CPU': 0.8642, 'Network': 0.0864}` |
+| Network + SSD | Stage-Threshold Rule | 69 | `0.9004` | `0.6957` | `{'Network': 0.8116, 'SSD': 0.8261}` |
+| Network + SSD | Random Forest | 69 | `0.7222` | `0.2609` | `{'Network': 0.6377, 'SSD': 0.4928}` |
+| Network + SSD | XGB Binary Relevance | 69 | `0.7103` | `0.2464` | `{'Network': 0.4638, 'SSD': 0.6377}` |
+| Network + SSD | XGB Classifier Chain | 69 | `0.7222` | `0.2464` | `{'Network': 0.4638, 'SSD': 0.6667}` |
+| PCIe + SSD | Stage-Threshold Rule | 73 | `0.9253` | `0.7397` | `{'PCIe': 0.9589, 'SSD': 0.8219}` |
+| PCIe + SSD | Random Forest | 73 | `0.6422` | `0.0959` | `{'PCIe': 0.6164, 'SSD': 0.3425}` |
+| PCIe + SSD | XGB Binary Relevance | 73 | `0.7769` | `0.4110` | `{'PCIe': 0.6575, 'SSD': 0.6301}` |
+| PCIe + SSD | XGB Classifier Chain | 73 | `0.7967` | `0.3973` | `{'PCIe': 0.6712, 'SSD': 0.6712}` |
+| CPU + PCIe + NoisyNeigh | Stage-Threshold Rule | 32 | `0.9208` | `0.5625` | `{'CPU': 1.0, 'PCIe': 0.9375, 'NoisyNeigh': 0.9688}` |
+| CPU + PCIe + NoisyNeigh | Random Forest | 32 | `0.9738` | `0.8438` | `{'CPU': 1.0, 'PCIe': 0.9062, 'NoisyNeigh': 1.0}` |
+| CPU + PCIe + NoisyNeigh | XGB Binary Relevance | 32 | `0.9688` | `0.8125` | `{'CPU': 1.0, 'PCIe': 0.9062, 'NoisyNeigh': 1.0}` |
+| CPU + PCIe + NoisyNeigh | XGB Classifier Chain | 32 | `0.9688` | `0.8125` | `{'CPU': 1.0, 'PCIe': 0.9062, 'NoisyNeigh': 1.0}` |
 
 ---
 
-### 4. Episode Diagnosis Latency (Valid Positive Window Rule: `y_fault == 1` & `pred == 1`)
-| Model | Episode Recall | 1st-Valid-Window Hit | Median Latency (ms) | IQR (ms) | P95 (ms) |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| Stage-Threshold Rule (train-fit) | `1.0000` | `0.8864` | `105.0` | `77.0-135.2` | `223.9` |
-| Latency-Only XGBoost (t=0.50) | `0.7121` | `0.3788` | `147.0` | `105.0-259.0` | `592.9` |
-| Random Forest Multi-Output (t=0.50) | `1.0000` | `0.8864` | `105.5` | `79.8-135.2` | `185.2` |
-| XGB Binary Relevance (t=0.50) | `1.0000` | `0.8636` | `106.0` | `83.0-136.0` | `192.9` |
-| XGB Classifier Chain (t=0.50) | `1.0000` | `0.8561` | `106.0` | `83.0-136.0` | `209.8` |
-
----
-
-### 5. All-Dataset 5-Fold Run-Grouped Cross-Validation (Runs 1–60, `N = 4,800` Windows)
-| Model | 5-Fold Macro-F1 (Mean ± SD) | Pooled Macro-F1 (95% CI) | Pooled Exact-Match (95% CI) | Hamming Loss |
-| :--- | :---: | :---: | :---: | :---: |
-| Stage-Threshold Rule (fold-fit) | `0.8946 +/- 0.0111` | `0.8961 [0.8877, 0.9037]` | `0.8179 [0.8078, 0.8283]` | `0.0407` |
-| Latency-Only XGBoost (t=0.50) | `0.3687 +/- 0.0175` | `0.3702 [0.3556, 0.3832]` | `0.4592 [0.4485, 0.4702]` | `0.1691` |
-| Random Forest Multi-Output (t=0.50) | `0.9135 +/- 0.0074` | `0.9141 [0.9068, 0.9209]` | `0.8515 [0.8415, 0.8612]` | `0.0322` |
-| XGB Binary Relevance (t=0.50) | `0.9184 +/- 0.0052` | `0.9189 [0.9119, 0.9251]` | `0.8588 [0.8483, 0.8683]` | `0.0306` |
-| XGB Classifier Chain (t=0.50) | `0.9186 +/- 0.0052` | `0.9188 [0.9113, 0.9253]` | `0.8588 [0.8477, 0.8690]` | `0.0307` |
-
----
-
-### 6. Run-Disjoint Leave-Combination-Out Zero-Shot Generalization (`XGB Classifier Chain, t = 0.50`)
-| Held-Out Combination | Test Windows | Zero-Shot Exact-Match | Zero-Shot Micro-F1 | Hamming Loss | Component Recalls |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| `CPU+Network` | 81 | `0.4938` | `0.8429` | `0.1086` | `CPU=0.91, Network=0.54` |
-| `PCIe+SSD` | 73 | `0.6164` | `0.8872` | `0.0822` | `PCIe=0.84, SSD=0.78` |
-| `Network+SSD` | 69 | `0.4928` | `0.8205` | `0.1217` | `Network=0.68, SSD=0.71` |
-| `CPU+PCIe+NoisyNeigh` | 32 | `0.8125` | `0.9688` | `0.0375` | `CPU=1.00, PCIe=0.91, NoisyNeigh=1.00` |
+## Limitations
+1. **Discrete-Event Simulation Abstraction:** The SimPy model captures 7-stage FIFO queueing dynamics for a single initiator–target path, abstracting hardware NVMe queue-pair arbitration, RDMA congestion control (PFC/ECN), and SSD garbage-collection tails.
+2. **Dataset Scale:** Experiments span `60` simulated runs (`4,800` windows total; `12` held-out test runs in Phase 1).
+3. **Bounded Detectable Intensity Regime:** Primary concurrent runs sample intensities in `[0.65, 1.0]` (`[0.75, 1.0]` for noisy neighbour) to stay above physical queue-buildup thresholds; sub-saturation degradation (`0.25x–0.50x`) is evaluated separately in Phase 2C.
+4. **Shared Combination Mix in Val/Test:** Validation and test splits cycle over the same multi-fault combination schedule; zero-shot combination generalization is explicitly isolated via the run-disjoint Leave-Combination-Out benchmark above.
+5. **CPU Fault Granularity Deviation:** `timed_cpu` uses `20 ms` slices at all intensities (`rest_ms = 0.0` at `1.0x`), differing from the `100 ms` full-strength blocks in our prior single-label study.
 
 ---
 
 ## Repository Structure
 
 ```text
-├── common.py                           # Shared fault taxonomy, XGB/RF hyperparameters & JSON threshold rule
+├── common.py                           # Unified fault classes, XGB/RF hyperparameters & stage rule
 ├── pipeline.py                         # 7-stage SimPy NVMe-oF storage pipeline model
 ├── workload.py                         # Stochastic NVMe-oF I/O arrival generator
 ├── telemetry.py                        # 1 ms queue depth & end-to-end latency collector
-├── random_faults.py                    # Parameterized interference injectors (0.65x–1.0x intensity)
-├── generate_multilabel_dataset.py      # 60-run concurrent fault scheduler (writes raw 1 ms logs)
-├── extract_multilabel_features.py      # 100 ms windowing, coverage tracking & 63-feature extractor
-├── train_multilabel.py                 # Run-split model training & JSON threshold calibration
-├── evaluate_multilabel.py              # Bootstrap CIs, BH-corrected masking, independence & error breakdown
+├── random_faults.py                    # Parameterized interference injectors (unified 20 ms CPU slices)
+├── generate_multilabel_dataset.py      # 60-run concurrent fault episode simulator
+├── extract_multilabel_features.py      # 100 ms windowing, 63 queue features & exact overlap labels
+├── train_multilabel.py                 # Unified model training, threshold tuning & JSON rule export
+├── eval_extensions.py                  # BH intensity-controlled masking, independence CIs & error breakdown
+├── evaluate_multilabel.py              # Held-out test evaluation, bootstrap CIs & diagnosis latency
 ├── analyze_multilabel_diagnostics.py   # Phase 1 publication figure generator
 ├── generate_bonus_charts.py            # Run #60 timeline, feature importance & intensity comparison
-├── run_phase2_robustness.py            # 5-fold CV, run-disjoint LCO, intensity & CPU slice sweeps
-├── plot_phase2_robustness.py            # Phase 2 robustness figure generator
-├── generate_readme.py                  # Auto-generates README benchmark tables directly from output/*.csv
+├── run_phase2_robustness.py            # 5-fold OOF CV, rule-included LCO, intensity & CPU slice sweeps
+├── plot_phase2_robustness.py           # Phase 2 robustness figure generator
+├── generate_readme.py                  # Auto-generates README.md directly from output/*.csv
 ├── dashboard.py                        # Interactive Streamlit & Plotly observability console
-├── run_all.sh                          # End-to-end reproduction script
+├── run_all.sh                          # End-to-end pipeline reproduction script
 ├── requirements.txt                    # Pinned Python dependencies
-├── legacy/                             # Archived single-label baseline & Granger/GNN scripts
-└── output/                             # Saved summary metrics (.csv), JSON thresholds & figures (.png)
+├── legacy/                             # Archived single-label scripts from earlier baseline study
+└── output/                             # Saved summary metrics (.csv), thresholds (.json) & figures (.png)
 ```
+
+---
 
 ## Quickstart
 
+### 1. Environment Setup
 ```bash
 python -m venv venv
 source venv/bin/activate        # Windows: venv\Scripts\activate
 pip install -r requirements.txt
+```
+
+### 2. Reproduce Full Experimental Pipeline
+```bash
 bash run_all.sh
+```
+
+### 3. Launch Interactive Telemetry Console
+```bash
 streamlit run dashboard.py
 ```

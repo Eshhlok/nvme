@@ -1,0 +1,7 @@
+{
+  "cpu_contention": 0.020149999999998728,
+  "pcie_contention": 0.01,
+  "network_congestion": 0.03,
+  "noisy_neighbour": 0.15,
+  "ssd_saturation": 0.05
+}

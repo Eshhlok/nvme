@@ -1,11 +1,11 @@
 category,count
-Total label errors (FN + FP),166
+Total label errors (FN + FP),162
 False Negatives (all),91
-  FN on full-coverage fault windows (100 ms),69
-  FN on partial-overlap edge windows (50-99 ms),22
+  FN on full-coverage windows (100 ms),57
+  FN on partial-overlap edge windows (50-99 ms),34
 "  FN fault intensity [0.65, 0.80)",50
-"  FN fault intensity [0.80, 0.95)",14
-"  FN fault intensity [0.95, 1.00]",27
-False Positives (all),75
-  FP on active/edge fault windows,37
-  FP on 0-fault baseline windows,38
+"  FN fault intensity [0.80, 0.95)",15
+"  FN fault intensity [0.95, 1.00]",26
+False Positives (all),71
+  FP on active/edge fault windows,35
+  FP on 0-fault baseline windows,36

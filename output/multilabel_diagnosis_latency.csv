@@ -1,16 +1,11 @@
-model,episode_slice,episodes,episode_recall,first_valid_win_hit,median_latency_ms,iqr_ms,mean_latency_ms,p95_latency_ms
-Stage-Threshold Rule (train-fit),all_episodes,132,1.0,0.8864,105.0,77.0-135.2,112.55,223.9
-Stage-Threshold Rule (train-fit),isolated_episodes,24,1.0,0.9167,115.0,78.2-136.8,111.62,177.75
-Stage-Threshold Rule (train-fit),concurrent_episodes,108,1.0,0.8796,104.0,77.0-135.0,112.75,225.6
-Latency-Only XGBoost (t=0.50),all_episodes,132,0.7121,0.3788,147.0,105.0-259.0,204.96,592.9
-Latency-Only XGBoost (t=0.50),isolated_episodes,24,0.7083,0.5417,136.0,86.0-148.0,166.12,450.6
-Latency-Only XGBoost (t=0.50),concurrent_episodes,108,0.713,0.3426,153.0,106.0-291.0,213.53,590.8
-Random Forest Multi-Output (t=0.50),all_episodes,132,1.0,0.8864,105.5,79.8-135.2,110.27,185.25
-Random Forest Multi-Output (t=0.50),isolated_episodes,24,1.0,0.9583,115.0,78.2-134.5,107.46,147.7
-Random Forest Multi-Output (t=0.50),concurrent_episodes,108,1.0,0.8704,105.0,80.0-135.2,110.9,191.25
-XGB Binary Relevance (t=0.50),all_episodes,132,1.0,0.8636,106.0,83.0-136.0,114.06,192.95
-XGB Binary Relevance (t=0.50),isolated_episodes,24,1.0,0.9167,120.0,82.0-136.8,111.62,150.55
-XGB Binary Relevance (t=0.50),concurrent_episodes,108,1.0,0.8519,106.0,83.0-136.0,114.6,214.6
-XGB Classifier Chain (t=0.50),all_episodes,132,1.0,0.8561,106.0,83.0-136.0,114.82,209.8
-XGB Classifier Chain (t=0.50),isolated_episodes,24,1.0,0.875,120.0,82.0-139.8,115.79,178.2
-XGB Classifier Chain (t=0.50),concurrent_episodes,108,1.0,0.8519,106.0,83.0-136.0,114.6,214.6
+episode_type,fault,episodes,episode_recall,first_window_rate,median_latency_ms,iqr_latency_ms,mean_latency_ms
+Concurrent,CPU,24,1.0,0.875,118.5,93.2-136.5,117.5
+Concurrent,Network,21,1.0,0.7143,109.0,98.0-150.0,134.0
+Concurrent,NoisyNeigh,21,1.0,1.0,104.0,80.0-113.0,97.9
+Concurrent,PCIe,23,1.0,0.8696,91.0,68.0-137.0,101.9
+Concurrent,SSD,19,1.0,0.7895,105.0,81.0-132.5,123.3
+Isolated,CPU,5,1.0,1.0,122.0,122.0-139.0,118.0
+Isolated,Network,5,1.0,0.8,105.0,83.0-112.0,108.6
+Isolated,NoisyNeigh,5,1.0,1.0,118.0,70.0-134.0,104.0
+Isolated,PCIe,5,1.0,1.0,124.0,86.0-136.0,113.6
+Isolated,SSD,4,1.0,0.5,127.0,97.0-169.5,139.5

@@ -1,0 +1,9 @@
+model,model_key,threshold_mode,macro_f1,macro_f1_ci,micro_f1,micro_f1_ci,exact_match,exact_match_ci,hamming_loss,jaccard_samples
+Stage-Threshold Rule (train-fit),stage_threshold_rule,default,0.8815,"0.8815 [0.8564, 0.9016]",0.8882,"0.8882 [0.8689, 0.9076]",0.799,"0.7990 [0.7677, 0.8313]",0.044,0.8652
+Latency-Only XGBoost (t=0.50),latency_xgb,default,0.3844,"0.3844 [0.3528, 0.4128]",0.45,"0.4500 [0.4033, 0.5010]",0.4646,"0.4646 [0.4417, 0.4885]",0.1696,0.5611
+Random Forest Multi-Output (t=0.50),rf_multilabel,default,0.9137,"0.9137 [0.8930, 0.9302]",0.9175,"0.9175 [0.9004, 0.9328]",0.8479,"0.8479 [0.8198, 0.8729]",0.0323,0.895
+XGB Binary Relevance (t=0.50),xgb_binary_relevance,default,0.9086,"0.9086 [0.8836, 0.9275]",0.9131,"0.9131 [0.8943, 0.9291]",0.8438,"0.8438 [0.8146, 0.8688]",0.0335,0.8907
+XGB Classifier Chain (t=0.50),xgb_classifier_chain,default,0.9083,"0.9083 [0.8853, 0.9265]",0.9127,"0.9127 [0.8950, 0.9278]",0.8438,"0.8438 [0.8167, 0.8677]",0.0338,0.8904
+Random Forest (val-tuned),rf_multilabel,tuned,0.9094,"0.9094 [0.8862, 0.9278]",0.9133,"0.9133 [0.8949, 0.9291]",0.8385,"0.8385 [0.8073, 0.8667]",0.0344,0.8882
+XGB Binary Relevance (val-tuned),xgb_binary_relevance,tuned,0.9091,"0.9091 [0.8856, 0.9263]",0.9131,"0.9131 [0.8963, 0.9277]",0.8406,"0.8406 [0.8135, 0.8656]",0.0342,0.8904
+XGB Classifier Chain (val-tuned),xgb_classifier_chain,tuned,0.905,"0.9050 [0.8806, 0.9231]",0.9095,"0.9095 [0.8922, 0.9245]",0.8323,"0.8323 [0.8031, 0.8573]",0.0356,0.8854
