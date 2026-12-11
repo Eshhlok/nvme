@@ -7,8 +7,8 @@ GROUND_TRUTH_PATH = "output/all_fault_ground_truth.csv"
 
 OUTPUT_PATH = "output/granger_windows.csv"
 
-PRE_FAULT_MS = 200
-POST_FAULT_MS = 200
+PRE_FAULT_MS = 100
+POST_FAULT_MS = 100
 
 QUEUE_COLUMNS = [
     "host_cpu_q",
@@ -47,57 +47,34 @@ print(f"Fault intervals: {len(faults)}")
 
 windows = []
 
-for _, fault in faults.iterrows():
+for run_id, run_faults in faults.groupby("run_id"):
+    run_faults = run_faults.sort_values("start_time").reset_index(drop=True)
+    run_q = queues[queues["run_id"] == run_id]
 
-    run_id = int(fault["run_id"])
+    for idx, fault in run_faults.iterrows():
+        fault_start = float(fault["start_time"])
+        fault_end = float(fault["end_time"])
+        fault_name = fault["fault"]
 
-    fault_start = float(
-        fault["start_time"]
-    )
+        prev_end = float(run_faults.loc[idx - 1, "end_time"]) if idx > 0 else -float("inf")
+        next_start = float(run_faults.loc[idx + 1, "start_time"]) if idx < len(run_faults) - 1 else float("inf")
 
-    fault_end = float(
-        fault["end_time"]
-    )
+        window_start = max(prev_end + 1.0, fault_start - PRE_FAULT_MS)
+        window_end = min(next_start - 1.0, fault_end + POST_FAULT_MS)
 
-    fault_name = fault["fault"]
+        segment = run_q.loc[
+            (run_q["time"] >= window_start) & (run_q["time"] <= window_end),
+            ["run_id", "time"] + QUEUE_COLUMNS,
+        ].copy()
 
-    window_start = (
-        fault_start -
-        PRE_FAULT_MS
-    )
+        if len(segment) == 0:
+            continue
 
-    window_end = (
-        fault_end +
-        POST_FAULT_MS
-    )
-
-    mask = (
-        (queues["run_id"] == run_id)
-        &
-        (queues["time"] >= window_start)
-        &
-        (queues["time"] <= window_end)
-    )
-
-    segment = queues.loc[
-        mask,
-        ["run_id", "time"] + QUEUE_COLUMNS
-    ].copy()
-
-    if len(segment) == 0:
-        continue
-
-    segment["fault"] = fault_name
-    segment["fault_start"] = fault_start
-    segment["fault_end"] = fault_end
-
-    # Position relative to fault onset.
-    segment["relative_time"] = (
-        segment["time"] -
-        fault_start
-    )
-
-    windows.append(segment)
+        segment["fault"] = fault_name
+        segment["fault_start"] = fault_start
+        segment["fault_end"] = fault_end
+        segment["relative_time"] = segment["time"] - fault_start
+        windows.append(segment)
 
 
 # ============================================================
