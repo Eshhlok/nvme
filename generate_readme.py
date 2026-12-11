@@ -93,10 +93,10 @@ def main():
         "",
         "In shared NVMe-oF storage infrastructure, multiple resource bottlenecks frequently overlap in time—such as initiator CPU contention colliding with fabric congestion or target SSD saturation. Single-label classifiers assume at most one fault is active per window, forcing false either/or predictions during concurrent episodes.",
         "",
-        "This framework models a **7-stage end-to-end NVMe-oF pipeline** (`Host CPU -> Host PCIe -> Host NIC -> Network Fabric -> Target NIC -> Target PCIe -> NVMe SSD`) in SimPy and evaluates multi-label classifiers trained on 63 multi-scale queue features extracted from `100 ms` telemetry windows (`1 ms` polling resolution) using a unified configuration (`common.py`).",
+        "This framework models a **7-stage end-to-end NVMe-oF pipeline** (`Host CPU -> Host PCIe -> Host NIC -> Network Fabric -> Target NIC -> Target PCIe -> NVMe SSD`, unbounded FIFO `simpy.Resource` queues with capacities `[4, 2, 2, 1, 2, 2, 1]` and release-before-acquire stage handoff) in SimPy and evaluates multi-label classifiers trained on 63 multi-scale queue features extracted from `100 ms` telemetry windows (`1 ms` polling resolution) using a unified configuration (`common.py`).",
         "",
         "### Fault Taxonomy & Methodological Notes",
-        "Each fault is a simulated background job or traffic source acting on one stage of the queueing model:",
+        "Each fault is a simulated background job or traffic source acting on one stage of the queueing model (for slot-holding faults, `intensity` scales the active duty cycle and terminates cleanly at the episode boundary; for `noisy_neighbour`, `intensity` scales the target-side Poisson arrival rate):",
         "1. **CPU Contention (`cpu_contention`):** Background jobs hold the initiator host CPU slots. *Deviation from prior single-label study:* `timed_cpu` uses uniform `20 ms` hold slices across all intensities (`rest_ms = 0.0` at `1.0x`), whereas the earlier single-label study used `100 ms` holds at full strength (`1.0x`). This removes the intensity-vs-granularity confound in `host_cpu_q_transitions`.",
         "2. **PCIe Contention (`pcie_contention`):** Background jobs hold the initiator host PCIe stage (`10 ms` holds, `2` hogs).",
         "3. **Network Congestion (`network_congestion`):** A background job holds the fabric stage (`3 ms` holds, `1` hog).",
@@ -283,10 +283,85 @@ def main():
             *df_to_markdown(gran),
         ])
 
-    # Section 5: Independence Baseline
+    # Section 5: Phase 2H Zero-Completion Audit & High Baseline Utilization Sweep
+    has_zero_audit = os.path.exists("output/phase2h_zero_completion_windows.csv")
+    has_high_util = os.path.exists("output/phase2h_high_utilization.csv")
+    if has_zero_audit or has_high_util:
+        lines.extend([
+            "",
+            "### 5. Baseline Load Utilization Sensitivity & Zero-Completion Audit (Phase 2H)",
+        ])
+
+    if has_zero_audit:
+        z_df = pd.read_csv("output/phase2h_zero_completion_windows.csv")
+        reg_rows = z_df[z_df["group_type"] == "Regime (All 60 Runs)"]
+        tot_w = int(reg_rows["total_windows"].sum())
+        tot_z = int(reg_rows["zero_comp_windows"].sum())
+        tot_pct = 100.0 * tot_z / max(1, tot_w)
+
+        lines.extend([
+            "#### Phase 2H-A: Zero-Completion `100 ms` Window Audit (`Latency-Only XGBoost` Blind Spot)",
+            f"Across all `{tot_w:,}` primary windows, only `{tot_z}` (`{tot_pct:.2f}%`) record zero completed reads (`latency_mean == 0` and `latency_max == 0`). On held-out test windows with zero completions, `Latency-Only XGBoost` gets `0.0000` recall because a stalled path is indistinguishable from an idle window, though its overall collapse persists mainly on non-zero-completion windows:",
+            "",
+            "| Slice / Group | Category | Total Windows | Zero-Comp Windows | Zero-Comp (%) | Test Lat-XGB Recall (Zero-Comp) | Test Lat-XGB Recall (Non-Zero Comp) |",
+            "| :--- | :--- | :---: | :---: | :---: | :---: | :---: |",
+        ])
+        for _, r in z_df.iterrows():
+            rec_z = "—" if pd.isna(r["test_lat_xgb_recall_on_zero_comp"]) else f"`{r['test_lat_xgb_recall_on_zero_comp']:.4f}`"
+            rec_nz = "—" if pd.isna(r["test_lat_xgb_recall_on_nonzero_comp"]) else f"`{r['test_lat_xgb_recall_on_nonzero_comp']:.4f}`"
+            lines.append(
+                f"| {r['group_type']} | {r['category']} | {int(r['total_windows'])} | "
+                f"{int(r['zero_comp_windows'])} | `{r['zero_comp_pct']:.2f}%` | {rec_z} | {rec_nz} |"
+            )
+
+    if has_high_util:
+        hu_df = pd.read_csv("output/phase2h_high_utilization.csv")
+        model_cols = [
+            ("Stage-Threshold Rule", "Rule"),
+            ("Latency-Only XGBoost", "Lat-XGB"),
+            ("Random Forest Multi-Output", "RF"),
+            ("XGB Binary Relevance", "XGB BR"),
+            ("XGB Classifier Chain", "XGB Chain"),
+        ]
+        lines.extend([
+            "",
+            "#### Phase 2H-B: Auxiliary High Baseline Utilization Sweep (`5% – 65%` SSD Bottleneck Load)",
+            "Sweeping Poisson arrival rates from `50 req/s` (`5%` SSD utilization, `1,000 req/s` SSD service capacity) up to `300–650 req/s` (`30%–65%` SSD utilization, `12` train / `6` test runs per load level, `t = 0.50`) tests whether per-stage queue localization still outperforms static rules and scalar latency under standing baseline queues (`Macro-F1 / Exact-Match` shown below; full metrics in `output/phase2h_high_utilization.csv`):",
+            "",
+            "| Arrival Rate (SSD Load) | Baseline SSD Q / Lat | Zero-Comp | " + " | ".join(f"{lbl} (Macro-F1 / Exact)" for _, lbl in model_cols) + " |",
+            "| :--- | :---: | :---: | " + " | ".join(":---:" for _ in model_cols) + " |",
+        ])
+        for rate, grp in hu_df.groupby("arrival_rate_rps", sort=True):
+            first = grp.iloc[0]
+            regime_lbl = str(first["utilization_regime"]).replace(" (Target 50-70%)", "")
+            q_lat = f"`{first['baseline_ssd_q_mean']:.4f}` / `{first['baseline_latency_ms']:.2f} ms`"
+            z_pct = f"`{first['test_zero_comp_pct']:.2f}%`"
+            by_model = grp.set_index("model")
+            cells = []
+            for m_key, _ in model_cols:
+                if m_key in by_model.index:
+                    mr = by_model.loc[m_key]
+                    cells.append(f"`{mr['macro_f1']:.4f} / {mr['exact_match']:.4f}`")
+                else:
+                    cells.append("—")
+            lines.append(
+                f"| `{int(rate)} req/s` ({regime_lbl}) | {q_lat} | {z_pct} | " + " | ".join(cells) + " |"
+            )
+
+        hi = hu_df[hu_df["arrival_rate_rps"].isin([500, 650])]
+        hi_cc = hi[hi["model"] == "XGB Classifier Chain"]
+        hi_rl = hi[hi["model"] == "Stage-Threshold Rule"]
+        hi_lt = hi[hi["model"] == "Latency-Only XGBoost"]
+        if len(hi_cc) > 0 and len(hi_rl) > 0:
+            lines.extend([
+                "",
+                f"At `50%–65%` SSD utilization (`500–650 req/s`, `{hi['test_zero_comp_pct'].max():.2f}%` zero-completion windows), standing baseline queues (`ssd_q_mean = {hi['baseline_ssd_q_mean'].min():.2f}–{hi['baseline_ssd_q_mean'].max():.2f}`) degrade the static `Stage-Threshold Rule` to `{hi_rl['macro_f1'].min():.4f}–{hi_rl['macro_f1'].max():.4f}` Macro-F1 (`{hi_rl['exact_match'].min():.4f}–{hi_rl['exact_match'].max():.4f}` Exact-Match), whereas `XGB Classifier Chain` rises to `{hi_cc['macro_f1'].min():.4f}–{hi_cc['macro_f1'].max():.4f}` Macro-F1 (`{hi_cc['exact_match'].min():.4f}–{hi_cc['exact_match'].max():.4f}` Exact-Match). `Latency-Only XGBoost` remains at `{hi_lt['macro_f1'].min():.4f}–{hi_lt['macro_f1'].max():.4f}` Macro-F1 even with zero empty windows.",
+            ])
+
+    # Section 6: Independence Baseline
     lines.extend([
         "",
-        "### 5. Concurrency Cost Beyond Independent Per-Label Errors",
+        "### 6. Concurrency Cost Beyond Independent Per-Label Errors",
         "To test whether multi-fault exact-match degradation exceeds independent per-label error accumulation, we compare observed exact-match accuracy on full-coverage windows against the independence baseline $\\prod_{i \\in S} r_i \\prod_{j \\notin S} (1 - \\alpha_j)$:",
         "",
         "| Evaluation Split | Regime | Windows | Observed Exact-Match (95% CI) | Expected Independent Exact-Match (95% CI) | Excess Concurrency Drop (95% CI) |",
@@ -306,7 +381,7 @@ def main():
         "",
         "For concurrent **pairs**, the 95% confidence interval for excess concurrency drop includes zero in both the held-out test split and the pooled 60-run CV; for **triples**, any excess drop is small and borderline (the pooled lower bound is near zero and was below zero when re-run under a different XGBoost version). Thus, exact-match degradation under concurrency is explained mostly by multiplicative accumulation of per-label error rates rather than a clear super-additive failure.",
         "",
-        "### 6. Pre-Specified Directional Signal Masking Analysis (Pooled 60-Run CV OOF)",
+        "### 7. Pre-Specified Directional Signal Masking Analysis (Pooled 60-Run CV OOF)",
     ])
 
     sig_cv = mask_cv[(mask_cv["delta_recall"] < 0) & (mask_cv["q_bh_1sided_int_ctrl"] < 0.05)]
@@ -363,7 +438,7 @@ def main():
 
     lines.extend([
         "",
-        "### 7. Overall 5-Fold CV & Episode Diagnosis Latency",
+        "### 8. Overall 5-Fold CV & Episode Diagnosis Latency",
         f"* **5-Fold Run-Grouped Cross-Validation (`N = 4,800` Windows, All 60 Runs):** `XGB Classifier Chain` achieves `{cc_cv_m:.4f} +/- {cc_cv_s:.4f}` Macro-F1 and `{cc_cv_em:.4f}` Exact-Match.",
         f"* **Episode Diagnosis Latency:** Enforcing both ground-truth overlap (`y_fault == 1`) and positive prediction (`pred == 1`), median diagnosis latency is `{med_min:.1f}–{med_max:.1f} ms` across isolated and concurrent episodes—governed by the `100 ms` telemetry window grid rather than model inference lag.",
         "",
@@ -371,7 +446,7 @@ def main():
         "",
         "## Limitations & Reproducibility Notes",
         "1. **Discrete-Event Simulation Abstraction:** The SimPy model captures 7-stage FIFO queueing dynamics for a single initiator–target path, abstracting hardware NVMe queue-pair arbitration, RDMA congestion control (PFC/ECN), and SSD garbage-collection tails. Parameters are illustrative, not calibrated to a device.",
-        "2. **Dataset Scale:** Experiments span `60` simulated runs (`4,800` windows total; `12` held-out test runs in Phase 1).",
+        "2. **Dataset Scale & Baseline Load:** Primary experiments span `60` simulated runs (`4,800` windows total; `12` held-out test runs in Phase 1) at a `50 req/s` baseline arrival rate (`5%` SSD utilization); higher baseline loads up to `65%` SSD utilization (`650 req/s`) are evaluated separately in Section 5.",
         "3. **Bounded Primary Intensity Regime:** Primary concurrent runs sample intensities in `[0.65, 1.0]` (`[0.75, 1.0]` for noisy neighbour); sub-saturation behaviour (`0.25x–0.50x`) is evaluated separately in Section 4 with descriptive comparisons only.",
         "4. **Shared Combination Mix in Val/Test:** Validation and test splits cycle over the same multi-fault combination schedule; combination generalization is isolated via the run-disjoint Leave-Combination-Out benchmark in Section 3.",
         "5. **CPU Fault Granularity Deviation:** `timed_cpu` uses `20 ms` slices at all intensities (`rest_ms = 0.0` at `1.0x`), differing from the `100 ms` full-strength blocks in our earlier single-label study (see Phase 2G).",
@@ -403,6 +478,8 @@ def main():
         "├── run_stage_addback_analysis.py       # Phase 2E paired bootstrap CIs for add-back curve",
         "├── run_stage_restricted_cv_ci.py       # Phase 2F in-distribution CIs for stage-restricted vs full ML",
         "├── run_intensity_sweep_models.py       # Intensity sweep: chain vs stage-restricted vs rule",
+        "├── run_zero_completion_audit.py        # Phase 2H-A zero-completion 100 ms window audit",
+        "├── run_phase2h_high_utilization.py     # Phase 2H-B 5%-65% SSD baseline utilization sweep",
         "├── plot_phase2_robustness.py           # Phase 2 robustness figure generator",
         "├── generate_readme.py                  # Auto-generates README.md directly from output/*.csv",
         "├── dashboard.py                        # Interactive Streamlit & Plotly observability console",
@@ -420,7 +497,7 @@ def main():
         "### 1. Environment Setup",
         FENCE + "bash",
         "python -m venv venv",
-        "source venv/bin/activate        # Windows PowerShell: venv\\Scripts\\Activate.ps1",
+        "source venv/bin/activate        # Windows PowerShell: venv\\Scripts\\activate",
         "pip install -r requirements.txt",
         FENCE,
         "",
@@ -428,9 +505,12 @@ def main():
         "Works on Windows, macOS and Linux:",
         FENCE + "bash",
         "python run_all.py",
+        "python -u run_zero_completion_audit.py",
+        "python -u run_phase2h_high_utilization.py",
+        "python -u generate_readme.py",
         FENCE,
         "",
-        "If a step fails, the runner prints the step number; resume with `python run_all.py --from <step>`. (`bash run_all.sh` runs the same steps on Linux, macOS or Git Bash.)",
+        "If a step fails, the runner prints the step number; resume with `python run_all.py --from <step>`. (`bash run_all.sh` runs the core steps on Linux, macOS or Git Bash.)",
         "",
         "### 3. Launch Interactive Telemetry Console",
         FENCE + "bash",

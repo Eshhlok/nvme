@@ -1,0 +1,21 @@
+arrival_rate_rps,utilization_regime,baseline_ssd_q_mean,baseline_latency_ms,test_zero_comp_pct,model,macro_f1,micro_f1,exact_match,hamming_loss
+50,5% SSD (Light Baseline),0.003,2.25,0.33,Stage-Threshold Rule,0.9315,0.9276,0.9033,0.0213
+50,5% SSD (Light Baseline),0.003,2.25,0.33,Latency-Only XGBoost,0.4171,0.4253,0.5533,0.1333
+50,5% SSD (Light Baseline),0.003,2.25,0.33,Random Forest Multi-Output,0.9469,0.9447,0.9233,0.016
+50,5% SSD (Light Baseline),0.003,2.25,0.33,XGB Binary Relevance,0.9393,0.9374,0.91,0.018
+50,5% SSD (Light Baseline),0.003,2.25,0.33,XGB Classifier Chain,0.937,0.9349,0.9067,0.0187
+300,30% SSD (Moderate),0.139,2.81,0.0,Stage-Threshold Rule,0.9074,0.8918,0.8467,0.0333
+300,30% SSD (Moderate),0.139,2.81,0.0,Latency-Only XGBoost,0.5632,0.5628,0.61,0.1067
+300,30% SSD (Moderate),0.139,2.81,0.0,Random Forest Multi-Output,0.9872,0.986,0.98,0.004
+300,30% SSD (Moderate),0.139,2.81,0.0,XGB Binary Relevance,0.9891,0.9884,0.9833,0.0033
+300,30% SSD (Moderate),0.139,2.81,0.0,XGB Classifier Chain,0.9891,0.9884,0.9833,0.0033
+500,50% SSD (Target 50-70%),0.5234,3.44,0.0,Stage-Threshold Rule,0.8817,0.8559,0.7833,0.0447
+500,50% SSD (Target 50-70%),0.5234,3.44,0.0,Latency-Only XGBoost,0.4786,0.4663,0.57,0.1373
+500,50% SSD (Target 50-70%),0.5234,3.44,0.0,Random Forest Multi-Output,0.9753,0.9741,0.9633,0.0073
+500,50% SSD (Target 50-70%),0.5234,3.44,0.0,XGB Binary Relevance,0.9845,0.9837,0.9767,0.0047
+500,50% SSD (Target 50-70%),0.5234,3.44,0.0,XGB Classifier Chain,0.9845,0.9837,0.9767,0.0047
+650,65% SSD (Target 50-70%),1.3717,4.5,0.0,Stage-Threshold Rule,0.8659,0.8361,0.75,0.052
+650,65% SSD (Target 50-70%),1.3717,4.5,0.0,Latency-Only XGBoost,0.4139,0.4258,0.5767,0.1367
+650,65% SSD (Target 50-70%),1.3717,4.5,0.0,Random Forest Multi-Output,0.9571,0.9571,0.94,0.012
+650,65% SSD (Target 50-70%),1.3717,4.5,0.0,XGB Binary Relevance,0.9712,0.9697,0.9567,0.0087
+650,65% SSD (Target 50-70%),1.3717,4.5,0.0,XGB Classifier Chain,0.9759,0.9744,0.9633,0.0073

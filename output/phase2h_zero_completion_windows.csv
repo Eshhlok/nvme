@@ -1,0 +1,14 @@
+group_type,category,total_windows,zero_comp_windows,zero_comp_pct,test_lat_xgb_recall_on_zero_comp,test_lat_xgb_recall_on_nonzero_comp
+Regime (All 60 Runs),baseline,1799,4,0.22,,
+Regime (All 60 Runs),isolated,1620,10,0.62,,
+Regime (All 60 Runs),concurrent,1381,9,0.65,,
+Fault (All Active Windows),CPU,1002,4,0.4,0.0,0.8293
+Fault (Isolated Only),CPU,352,3,0.85,,
+Fault (All Active Windows),PCIe,965,9,0.93,0.0,0.5126
+Fault (Isolated Only),PCIe,334,2,0.6,,
+Fault (All Active Windows),Network,922,6,0.65,0.0,0.087
+Fault (Isolated Only),Network,321,3,0.93,,
+Fault (All Active Windows),NoisyNeigh,921,8,0.87,,0.0978
+Fault (Isolated Only),NoisyNeigh,319,1,0.31,,
+Fault (All Active Windows),SSD,872,2,0.23,,0.1656
+Fault (Isolated Only),SSD,294,1,0.34,,

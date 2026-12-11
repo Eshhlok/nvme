@@ -6,10 +6,10 @@ Discrete-event simulation, multi-label machine learning localization, signal-mas
 
 In shared NVMe-oF storage infrastructure, multiple resource bottlenecks frequently overlap in time—such as initiator CPU contention colliding with fabric congestion or target SSD saturation. Single-label classifiers assume at most one fault is active per window, forcing false either/or predictions during concurrent episodes.
 
-This framework models a **7-stage end-to-end NVMe-oF pipeline** (`Host CPU -> Host PCIe -> Host NIC -> Network Fabric -> Target NIC -> Target PCIe -> NVMe SSD`) in SimPy and evaluates multi-label classifiers trained on 63 multi-scale queue features extracted from `100 ms` telemetry windows (`1 ms` polling resolution) using a unified configuration (`common.py`).
+This framework models a **7-stage end-to-end NVMe-oF pipeline** (`Host CPU -> Host PCIe -> Host NIC -> Network Fabric -> Target NIC -> Target PCIe -> NVMe SSD`, unbounded FIFO `simpy.Resource` queues with capacities `[4, 2, 2, 1, 2, 2, 1]` and release-before-acquire stage handoff) in SimPy and evaluates multi-label classifiers trained on 63 multi-scale queue features extracted from `100 ms` telemetry windows (`1 ms` polling resolution) using a unified configuration (`common.py`).
 
 ### Fault Taxonomy & Methodological Notes
-Each fault is a simulated background job or traffic source acting on one stage of the queueing model:
+Each fault is a simulated background job or traffic source acting on one stage of the queueing model (for slot-holding faults, `intensity` scales the active duty cycle and terminates cleanly at the episode boundary; for `noisy_neighbour`, `intensity` scales the target-side Poisson arrival rate):
 1. **CPU Contention (`cpu_contention`):** Background jobs hold the initiator host CPU slots. *Deviation from prior single-label study:* `timed_cpu` uses uniform `20 ms` hold slices across all intensities (`rest_ms = 0.0` at `1.0x`), whereas the earlier single-label study used `100 ms` holds at full strength (`1.0x`). This removes the intensity-vs-granularity confound in `host_cpu_q_transitions`.
 2. **PCIe Contention (`pcie_contention`):** Background jobs hold the initiator host PCIe stage (`10 ms` holds, `2` hogs).
 3. **Network Congestion (`network_congestion`):** A background job holds the fabric stage (`3 ms` holds, `1` hog).
@@ -160,7 +160,39 @@ CPU-fault detectability depends on the hold-slice length (`2 ms` slices are dete
 | `20.00` | CPU (0.75x) + Network (1.0x) | 48 | `1.0000` | `0.8542` | `0.8333` |
 | `20.00` | CPU (0.75x) + SSD (1.0x) | 48 | `0.9792` | `0.8958` | `0.8542` |
 
-### 5. Concurrency Cost Beyond Independent Per-Label Errors
+### 5. Baseline Load Utilization Sensitivity & Zero-Completion Audit (Phase 2H)
+#### Phase 2H-A: Zero-Completion `100 ms` Window Audit (`Latency-Only XGBoost` Blind Spot)
+Across all `4,800` primary windows, only `23` (`0.48%`) record zero completed reads (`latency_mean == 0` and `latency_max == 0`). On held-out test windows with zero completions, `Latency-Only XGBoost` gets `0.0000` recall because a stalled path is indistinguishable from an idle window, though its overall collapse persists mainly on non-zero-completion windows:
+
+| Slice / Group | Category | Total Windows | Zero-Comp Windows | Zero-Comp (%) | Test Lat-XGB Recall (Zero-Comp) | Test Lat-XGB Recall (Non-Zero Comp) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| Regime (All 60 Runs) | baseline | 1799 | 4 | `0.22%` | — | — |
+| Regime (All 60 Runs) | isolated | 1620 | 10 | `0.62%` | — | — |
+| Regime (All 60 Runs) | concurrent | 1381 | 9 | `0.65%` | — | — |
+| Fault (All Active Windows) | CPU | 1002 | 4 | `0.40%` | `0.0000` | `0.8293` |
+| Fault (Isolated Only) | CPU | 352 | 3 | `0.85%` | — | — |
+| Fault (All Active Windows) | PCIe | 965 | 9 | `0.93%` | `0.0000` | `0.5126` |
+| Fault (Isolated Only) | PCIe | 334 | 2 | `0.60%` | — | — |
+| Fault (All Active Windows) | Network | 922 | 6 | `0.65%` | `0.0000` | `0.0870` |
+| Fault (Isolated Only) | Network | 321 | 3 | `0.93%` | — | — |
+| Fault (All Active Windows) | NoisyNeigh | 921 | 8 | `0.87%` | — | `0.0978` |
+| Fault (Isolated Only) | NoisyNeigh | 319 | 1 | `0.31%` | — | — |
+| Fault (All Active Windows) | SSD | 872 | 2 | `0.23%` | — | `0.1656` |
+| Fault (Isolated Only) | SSD | 294 | 1 | `0.34%` | — | — |
+
+#### Phase 2H-B: Auxiliary High Baseline Utilization Sweep (`5% – 65%` SSD Bottleneck Load)
+Sweeping Poisson arrival rates from `50 req/s` (`5%` SSD utilization, `1,000 req/s` SSD service capacity) up to `300–650 req/s` (`30%–65%` SSD utilization, `12` train / `6` test runs per load level, `t = 0.50`) tests whether per-stage queue localization still outperforms static rules and scalar latency under standing baseline queues (`Macro-F1 / Exact-Match` shown below; full metrics in `output/phase2h_high_utilization.csv`):
+
+| Arrival Rate (SSD Load) | Baseline SSD Q / Lat | Zero-Comp | Rule (Macro-F1 / Exact) | Lat-XGB (Macro-F1 / Exact) | RF (Macro-F1 / Exact) | XGB BR (Macro-F1 / Exact) | XGB Chain (Macro-F1 / Exact) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `50 req/s` (5% SSD (Light Baseline)) | `0.0030` / `2.25 ms` | `0.33%` | `0.9315 / 0.9033` | `0.4171 / 0.5533` | `0.9469 / 0.9233` | `0.9393 / 0.9100` | `0.9370 / 0.9067` |
+| `300 req/s` (30% SSD (Moderate)) | `0.1390` / `2.81 ms` | `0.00%` | `0.9074 / 0.8467` | `0.5632 / 0.6100` | `0.9872 / 0.9800` | `0.9891 / 0.9833` | `0.9891 / 0.9833` |
+| `500 req/s` (50% SSD) | `0.5234` / `3.44 ms` | `0.00%` | `0.8817 / 0.7833` | `0.4786 / 0.5700` | `0.9753 / 0.9633` | `0.9845 / 0.9767` | `0.9845 / 0.9767` |
+| `650 req/s` (65% SSD) | `1.3717` / `4.50 ms` | `0.00%` | `0.8659 / 0.7500` | `0.4139 / 0.5767` | `0.9571 / 0.9400` | `0.9712 / 0.9567` | `0.9759 / 0.9633` |
+
+At `50%–65%` SSD utilization (`500–650 req/s`, `0.00%` zero-completion windows), standing baseline queues (`ssd_q_mean = 0.52–1.37`) degrade the static `Stage-Threshold Rule` to `0.8659–0.8817` Macro-F1 (`0.7500–0.7833` Exact-Match), whereas `XGB Classifier Chain` rises to `0.9759–0.9845` Macro-F1 (`0.9633–0.9767` Exact-Match). `Latency-Only XGBoost` remains at `0.4139–0.4786` Macro-F1 even with zero empty windows.
+
+### 6. Concurrency Cost Beyond Independent Per-Label Errors
 To test whether multi-fault exact-match degradation exceeds independent per-label error accumulation, we compare observed exact-match accuracy on full-coverage windows against the independence baseline $\prod_{i \in S} r_i \prod_{j \notin S} (1 - \alpha_j)$:
 
 | Evaluation Split | Regime | Windows | Observed Exact-Match (95% CI) | Expected Independent Exact-Match (95% CI) | Excess Concurrency Drop (95% CI) |
@@ -174,7 +206,7 @@ To test whether multi-fault exact-match degradation exceeds independent per-labe
 
 For concurrent **pairs**, the 95% confidence interval for excess concurrency drop includes zero in both the held-out test split and the pooled 60-run CV; for **triples**, any excess drop is small and borderline (the pooled lower bound is near zero and was below zero when re-run under a different XGBoost version). Thus, exact-match degradation under concurrency is explained mostly by multiplicative accumulation of per-label error rates rather than a clear super-additive failure.
 
-### 6. Pre-Specified Directional Signal Masking Analysis (Pooled 60-Run CV OOF)
+### 7. Pre-Specified Directional Signal Masking Analysis (Pooled 60-Run CV OOF)
 Using a **pre-specified one-sided** intensity-controlled test ($H_1$: target recall decreases when partner fault is active) with Benjamini–Hochberg FDR correction across all 20 ordered fault pairs (`B = 10,000` bootstrap draws on pooled 60-run CV OOF windows), **1 of 20 pairs survives**: `Network | CPU` (`0.87 -> 0.76`, $\Delta$ = `-0.1132` `[-0.1822, -0.0444]`, 1-sided intensity-controlled BH `q = 0.0020`). A plausible but untested explanation is that backlog at an upstream stage delays and spreads request arrivals at downstream queues, weakening their signature. Because the remaining 19 pairs do not survive multiple-testing correction, masking in this simulation is specific to `CPU -> Network` rather than a general upstream-to-downstream rule.
 
 | Target Fault | Active Partner | Pooled CV Windows ($N_{\text{with}}$ / $N_{\text{without}}$) | Recall With -> Without | $\Delta$ Recall (95% CI) | 1-Sided Int-Ctrl BH $q$ | 2-Sided Int-Ctrl BH $q$ |
@@ -185,7 +217,7 @@ Using a **pre-specified one-sided** intensity-controlled test ($H_1$: target rec
 | SSD | NoisyNeigh | `146 / 572` | `0.8219 -> 0.8566` | `-0.0347 [-0.1167, +0.0418]` | `0.6890` | `0.9568` |
 | SSD | Network | `145 / 573` | `0.8345 -> 0.8517` | `-0.0172 [-0.1072, +0.0625]` | `0.6890` | `0.9568` |
 
-### 7. Overall 5-Fold CV & Episode Diagnosis Latency
+### 8. Overall 5-Fold CV & Episode Diagnosis Latency
 * **5-Fold Run-Grouped Cross-Validation (`N = 4,800` Windows, All 60 Runs):** `XGB Classifier Chain` achieves `0.9186 +/- 0.0052` Macro-F1 and `0.8588` Exact-Match.
 * **Episode Diagnosis Latency:** Enforcing both ground-truth overlap (`y_fault == 1`) and positive prediction (`pred == 1`), median diagnosis latency is `91.0–127.0 ms` across isolated and concurrent episodes—governed by the `100 ms` telemetry window grid rather than model inference lag.
 
@@ -193,7 +225,7 @@ Using a **pre-specified one-sided** intensity-controlled test ($H_1$: target rec
 
 ## Limitations & Reproducibility Notes
 1. **Discrete-Event Simulation Abstraction:** The SimPy model captures 7-stage FIFO queueing dynamics for a single initiator–target path, abstracting hardware NVMe queue-pair arbitration, RDMA congestion control (PFC/ECN), and SSD garbage-collection tails. Parameters are illustrative, not calibrated to a device.
-2. **Dataset Scale:** Experiments span `60` simulated runs (`4,800` windows total; `12` held-out test runs in Phase 1).
+2. **Dataset Scale & Baseline Load:** Primary experiments span `60` simulated runs (`4,800` windows total; `12` held-out test runs in Phase 1) at a `50 req/s` baseline arrival rate (`5%` SSD utilization); higher baseline loads up to `65%` SSD utilization (`650 req/s`) are evaluated separately in Section 5.
 3. **Bounded Primary Intensity Regime:** Primary concurrent runs sample intensities in `[0.65, 1.0]` (`[0.75, 1.0]` for noisy neighbour); sub-saturation behaviour (`0.25x–0.50x`) is evaluated separately in Section 4 with descriptive comparisons only.
 4. **Shared Combination Mix in Val/Test:** Validation and test splits cycle over the same multi-fault combination schedule; combination generalization is isolated via the run-disjoint Leave-Combination-Out benchmark in Section 3.
 5. **CPU Fault Granularity Deviation:** `timed_cpu` uses `20 ms` slices at all intensities (`rest_ms = 0.0` at `1.0x`), differing from the `100 ms` full-strength blocks in our earlier single-label study (see Phase 2G).
@@ -225,6 +257,8 @@ Using a **pre-specified one-sided** intensity-controlled test ($H_1$: target rec
 ├── run_stage_addback_analysis.py       # Phase 2E paired bootstrap CIs for add-back curve
 ├── run_stage_restricted_cv_ci.py       # Phase 2F in-distribution CIs for stage-restricted vs full ML
 ├── run_intensity_sweep_models.py       # Intensity sweep: chain vs stage-restricted vs rule
+├── run_zero_completion_audit.py        # Phase 2H-A zero-completion 100 ms window audit
+├── run_phase2h_high_utilization.py     # Phase 2H-B 5%-65% SSD baseline utilization sweep
 ├── plot_phase2_robustness.py           # Phase 2 robustness figure generator
 ├── generate_readme.py                  # Auto-generates README.md directly from output/*.csv
 ├── dashboard.py                        # Interactive Streamlit & Plotly observability console
@@ -242,7 +276,7 @@ Using a **pre-specified one-sided** intensity-controlled test ($H_1$: target rec
 ### 1. Environment Setup
 ```bash
 python -m venv venv
-source venv/bin/activate        # Windows PowerShell: venv\Scripts\Activate.ps1
+source venv/bin/activate        # Windows PowerShell: venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
@@ -250,9 +284,12 @@ pip install -r requirements.txt
 Works on Windows, macOS and Linux:
 ```bash
 python run_all.py
+python -u run_zero_completion_audit.py
+python -u run_phase2h_high_utilization.py
+python -u generate_readme.py
 ```
 
-If a step fails, the runner prints the step number; resume with `python run_all.py --from <step>`. (`bash run_all.sh` runs the same steps on Linux, macOS or Git Bash.)
+If a step fails, the runner prints the step number; resume with `python run_all.py --from <step>`. (`bash run_all.sh` runs the core steps on Linux, macOS or Git Bash.)
 
 ### 3. Launch Interactive Telemetry Console
 ```bash
